@@ -135,7 +135,7 @@ struct NodeEditorSheet: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }
-        .frame(width: 480, height: 500)
+        .frame(width: 480, height: 560)
         .onAppear { populateInitialValues() }
         .onChange(of: testInput) { testStatus = nil }
     }
