@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MACOS_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-DIST_DIR="${MACOS_DIR}/dist"
+DIST_DIR="${DIST_DIR:-${MACOS_DIR}/dist}"
 APP_BUNDLE="${DIST_DIR}/NodePulse.app"
 CONTENTS_DIR="${APP_BUNDLE}/Contents"
 MACOS_BIN_DIR="${CONTENTS_DIR}/MacOS"
@@ -25,7 +25,15 @@ cp "${BIN_PATH}" "${MACOS_BIN_DIR}/NodePulse"
 chmod 0755 "${MACOS_BIN_DIR}/NodePulse"
 cp "${MACOS_DIR}/Resources/Info.plist.template" "${CONTENTS_DIR}/Info.plist"
 
-# Ad-hoc local signature so Keychain and Apple Events work cleanly without Xcode archive
-codesign --force --deep --sign - "${APP_BUNDLE}" >/dev/null 2>&1 || true
+# Set CODESIGN_IDENTITY to a "Developer ID Application" certificate for a build that can be notarized.
+# Without it the app gets an ad hoc signature, which is enough for local use.
+if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
+  codesign --force --options runtime --timestamp \
+    --entitlements "${MACOS_DIR}/Resources/NodePulse.entitlements" \
+    --sign "${CODESIGN_IDENTITY}" "${APP_BUNDLE}"
+else
+  codesign --force --sign - "${APP_BUNDLE}"
+fi
+codesign --verify --strict "${APP_BUNDLE}"
 
 echo "Packaged ${APP_BUNDLE}"
