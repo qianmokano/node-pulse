@@ -1,28 +1,114 @@
 # NodePulse
 
-A lightweight macOS menu bar remote machine monitor powered by a native SwiftUI client and a low-overhead Rust telemetry daemon (`pulse-agent`).
+[![CI](https://github.com/qianmokano/node-pulse/actions/workflows/ci.yml/badge.svg)](https://github.com/qianmokano/node-pulse/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Architecture
+English | [简体中文](README.zh-CN.md)
 
-- **`protocol/`**: Versioned JSON telemetry contract (`v1`) and golden fixtures shared across Rust and Swift tests.
-- **`agent/`**: Lightweight Rust daemon (`pulse-agent`) running on Linux and macOS (including Apple Silicon). By default it binds to the local Tailscale IP (`100.64.0.0/10`) and to `127.0.0.1` (for SSH tunnel forwarding), or only to `127.0.0.1` when Tailscale is not detected, with constant-time Bearer token auth and SSE streaming.
-- **`macos/`**: Native Swift 6 + SwiftUI menu bar app (`NodePulse.app`) with multi-node glanceable cards, 15-minute sparklines, GPU/Thermal/Docker/Top-Process detail tabs, Tailscale peer discovery, managed SSH tunnels, Keychain token storage, and one-click SSH via iTerm2.
+Keep an eye on your remote machines from the macOS menu bar. NodePulse is a native SwiftUI app that
+streams live metrics from `pulse-agent`, a small Rust daemon running on each Linux or macOS machine.
 
-## Quick Start
+## Features
 
-### 1. Run `pulse-agent` locally
+- CPU, memory, disk, network, temperature and power at a glance, with 15-minute sparklines
+- Detail tabs for GPU and sensors, Docker containers, and top processes
+- Connects over Tailscale, a LAN address, or an SSH tunnel managed by the app
+- Finds nodes from your Tailscale peers
+- Alerts for high CPU, a nearly full disk, and unhealthy containers
+- One-click SSH in iTerm2 or Terminal
+- Tokens are stored in the macOS Keychain
+
+The app interface is currently in Simplified Chinese only.
+
+## Requirements
+
+| Component | Requirement |
+|---|---|
+| App | macOS 27 or later; Xcode 27 or its command line tools to build |
+| Agent | Linux with systemd, or macOS on Apple Silicon; stable Rust to build |
+
+There are no prebuilt downloads yet, so both parts are built from source.
+
+## Install
+
+### 1. Agent, on each machine you want to monitor
 
 ```sh
-cd agent
-cargo run -- token-gen
-PULSE_TOKEN="<your-token>" cargo run -- run --listen 127.0.0.1:9199
+git clone https://github.com/qianmokano/node-pulse.git
+cd node-pulse/agent
+cargo build --release
 ```
 
-### 2. Build and run `NodePulse` on macOS
+On macOS (installs a LaunchAgent, no root needed):
 
 ```sh
-cd macos
-swift test
+./deploy/launchd/install-macos.sh target/release/pulse-agent
+```
+
+On Linux (installs a systemd service running as a dedicated `pulse-agent` user):
+
+```sh
+sudo ./deploy/systemd/install-linux.sh target/release/pulse-agent
+```
+
+The installer generates a random token on first install and keeps an existing configuration on
+upgrade. You will need the `token` value from the configuration file when adding the node:
+
+- macOS: `~/.config/pulse-agent/config.toml`
+- Linux: `/etc/pulse-agent/config.toml`
+
+If Docker is installed, the Linux installer adds `pulse-agent` to the `docker` group so it can read
+container status. That group is equivalent to root access on the machine; remove the user from it if
+you do not need container metrics.
+
+### 2. App, on your Mac
+
+```sh
+cd node-pulse/macos
 ./scripts/package-app.sh
 open dist/NodePulse.app
 ```
+
+Then open Settings from the menu bar panel and add a node with its address and token. The app is
+signed ad hoc, so macOS may ask for Keychain access again after each rebuild.
+
+## Configuration
+
+Run `pulse-agent print-config` for a commented example. The main options are:
+
+| Option | Default | Description |
+|---|---|---|
+| `listen` | `auto-tailscale` | Tailscale IP plus `127.0.0.1`, or only `127.0.0.1` without Tailscale. Also accepts `address:port`. |
+| `port` | `9199` | Port used with `auto-tailscale` |
+| `token` | required | Bearer token, at least 16 characters |
+| `allow_all_interfaces` | `false` | Must be `true` to listen on `0.0.0.0` or `[::]` |
+| `fast_interval_secs` | `2` | CPU, memory, network, GPU, temperature and power |
+| `slow_interval_secs` | `5` | Disks, containers and processes |
+| `docker_socket` | auto-detected | Docker Unix socket path |
+
+## Security
+
+The agent speaks plain HTTP. Use it over Tailscale or an SSH tunnel, and do not expose its port to the
+internet. All endpoints except `/v1/health` require the token. See [SECURITY.md](SECURITY.md).
+
+## Metric availability
+
+- **Power on Apple Silicon** is the draw of the whole machine, read from undocumented system sensors
+  that a macOS update could change. CPU and Neural Engine power appear only when macOS refreshes
+  those counters often enough, so they are hidden on many machines.
+- **GPU on Linux** supports NVIDIA only and needs `nvidia-smi`.
+- **Intel Macs** report no GPU, temperature or power metrics.
+
+## Repository layout
+
+- `agent/`: the Rust daemon and its installers
+- `macos/`: the SwiftUI app
+- `protocol/`: JSON schema and fixtures shared by both test suites
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT](LICENSE)

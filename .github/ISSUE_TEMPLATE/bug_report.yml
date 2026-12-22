@@ -1,0 +1,36 @@
+name: Bug report / 问题反馈
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove tokens, IP addresses and hostnames before posting. 提交前请删除 Token、IP 和主机名。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 实际现象与预期
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions / 版本
+      placeholder: "App 0.1.0, pulse-agent 0.1.2 (pulse-agent --version)"
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Monitored machine / 被监控的机器
+      placeholder: "Ubuntu 24.04 x86_64, macOS 27 M4, ..."
+  - type: textarea
+    id: logs
+    attributes:
+      label: Agent logs / 日志
+      render: text

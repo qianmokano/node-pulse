@@ -3,6 +3,10 @@ name = "pulse-agent"
 version = "0.1.2"
 edition = "2021"
 description = "Lightweight remote system telemetry agent for NodePulse"
+license = "MIT"
+repository = "https://github.com/qianmokano/node-pulse"
+readme = "../README.md"
+publish = false
 
 [dependencies]
 axum = "0.8"
