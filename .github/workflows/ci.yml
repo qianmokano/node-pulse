@@ -13,13 +13,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  agent:
-    name: Agent (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  linux:
+    name: Agent (Linux)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
@@ -31,15 +27,30 @@ jobs:
       - run: cargo test --locked
       - run: cargo build --release --locked
 
-  app:
-    name: App
-    # The app requires macOS 27.
+  # The app requires macOS 27. The agent shares the job because macOS runners are scarce, and a run
+  # fails when any of its jobs cannot get one.
+  macos:
+    name: Agent and app (macOS)
     runs-on: xcode-27
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: macos
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - run: swift test
-      - run: ./scripts/package-app.sh
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - name: Check agent
+        working-directory: agent
+        run: make check
+      - name: Test agent
+        working-directory: agent
+        run: cargo test --locked
+      - name: Build agent
+        working-directory: agent
+        run: cargo build --release --locked
+      # Report app results even when an agent step fails.
+      - name: Test app
+        if: ${{ !cancelled() }}
+        working-directory: macos
+        run: swift test
+      - name: Package app
+        if: ${{ !cancelled() }}
+        working-directory: macos
+        run: ./scripts/package-app.sh
