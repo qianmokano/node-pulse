@@ -1,14 +1,15 @@
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand};
+use futures_util::future::try_join_all;
 use pulse_agent::config::{generate_token, AgentConfig};
-use pulse_agent::net_bind::resolve_bind_addr;
+use pulse_agent::net_bind::resolve_bind_addrs;
 use pulse_agent::scheduler::TelemetryScheduler;
 use pulse_agent::server::{build_router, AppServerState};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tracing::{info, warn};
 
 #[derive(Debug, Parser)]
@@ -107,8 +108,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             cfg.validate()?;
 
             let bind_resolution =
-                resolve_bind_addr(&cfg.listen, cfg.port, cfg.allow_all_interfaces)?;
-            let addr: SocketAddr = bind_resolution.addr;
+                resolve_bind_addrs(&cfg.listen, cfg.port, cfg.allow_all_interfaces)?;
             if let Some(note) = &bind_resolution.note {
                 warn!("{note}");
             }
@@ -124,20 +124,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await,
             );
 
-            let state = AppServerState::new(cfg.token.clone(), scheduler.clone());
+            let (shutdown_tx, shutdown_rx) = watch::channel(false);
+            let state =
+                AppServerState::new(cfg.token.clone(), scheduler.clone(), shutdown_rx.clone());
             let app = build_router(state);
 
-            let listener = TcpListener::bind(addr).await?;
-            info!(
-                listen = %addr,
-                fast_interval_secs = cfg.fast_interval_secs,
-                slow_interval_secs = cfg.slow_interval_secs,
-                "pulse-agent listening"
-            );
+            let mut listeners = Vec::with_capacity(bind_resolution.addrs.len());
+            for (idx, addr) in bind_resolution.addrs.iter().enumerate() {
+                let listener = match TcpListener::bind(*addr).await {
+                    Ok(listener) => listener,
+                    // The first address is the primary one and must bind, so a supervisor can
+                    // retry on failure. Additional addresses are best effort.
+                    Err(err) if idx > 0 => {
+                        warn!(listen = %addr, error = %err, "skipping additional listen address");
+                        continue;
+                    }
+                    Err(err) => return Err(format!("failed to bind {addr}: {err}").into()),
+                };
+                info!(
+                    listen = %addr,
+                    fast_interval_secs = cfg.fast_interval_secs,
+                    slow_interval_secs = cfg.slow_interval_secs,
+                    "pulse-agent listening"
+                );
+                listeners.push(listener);
+            }
 
-            axum::serve(listener, app)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?;
+            tokio::spawn(async move {
+                shutdown_signal().await;
+                let _ = shutdown_tx.send(true);
+            });
+
+            let servers = listeners.into_iter().map(|listener| {
+                let router = app.clone();
+                let mut rx = shutdown_rx.clone();
+                async move {
+                    axum::serve(listener, router)
+                        .with_graceful_shutdown(async move {
+                            let _ = rx.wait_for(|v| *v).await;
+                        })
+                        .await
+                }
+            });
+
+            try_join_all(servers).await?;
 
             scheduler.shutdown();
             info!("pulse-agent stopped cleanly");

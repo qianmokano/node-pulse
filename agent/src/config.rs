@@ -84,7 +84,7 @@ impl AgentConfig {
 
     pub fn example_toml() -> &'static str {
         r#"# NodePulse Agent Configuration
-# Bind automatically to Tailscale IP (100.64.0.0/10), falling back to 127.0.0.1
+# Bind to the Tailscale IP (100.64.0.0/10) and 127.0.0.1; only 127.0.0.1 if Tailscale is absent
 listen = "auto-tailscale"
 port = 9199
 

@@ -9,9 +9,10 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use futures_util::stream::{self, Stream};
+use futures_util::stream::{self, Stream, StreamExt};
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
+use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use crate::model::{BootstrapEvent, HealthResponse, AGENT_VERSION, SCHEMA_VERSION};
@@ -21,13 +22,21 @@ use crate::scheduler::TelemetryScheduler;
 pub struct AppServerState {
     token: Arc<String>,
     scheduler: Arc<TelemetryScheduler>,
+    shutdown: watch::Receiver<bool>,
 }
 
 impl AppServerState {
-    pub fn new(token: String, scheduler: Arc<TelemetryScheduler>) -> Self {
+    /// `shutdown` ends open SSE streams once it becomes `true`; otherwise they would keep
+    /// graceful shutdown waiting forever.
+    pub fn new(
+        token: String,
+        scheduler: Arc<TelemetryScheduler>,
+        shutdown: watch::Receiver<bool>,
+    ) -> Self {
         Self {
             token: Arc::new(token),
             scheduler,
+            shutdown,
         }
     }
 
@@ -168,7 +177,15 @@ async fn handle_stream(
         },
     );
 
-    Sse::new(futures_util::StreamExt::chain(first_event, periodic)).keep_alive(
+    let mut shutdown = state.shutdown.clone();
+    let stopped = async move {
+        if shutdown.wait_for(|stop| *stop).await.is_err() {
+            // Sender dropped without signalling: no shutdown will ever be requested.
+            std::future::pending::<()>().await;
+        }
+    };
+
+    Sse::new(first_event.chain(periodic).take_until(stopped)).keep_alive(
         KeepAlive::new()
             .interval(Duration::from_secs(15))
             .text("keepalive"),
@@ -186,11 +203,19 @@ mod tests {
     use crate::model::{SummaryResponse, TelemetrySnapshot};
 
     fn test_state() -> AppServerState {
+        test_state_with_shutdown(watch::channel(false).1)
+    }
+
+    fn test_state_with_shutdown(shutdown: watch::Receiver<bool>) -> AppServerState {
         let raw = include_str!("../../protocol/fixtures/snapshot-macos.json");
         let snap: TelemetrySnapshot = serde_json::from_str(raw).unwrap();
         let hist = vec![snap.to_history_point()];
         let sched = Arc::new(TelemetryScheduler::from_static(snap, hist));
-        AppServerState::new("super-secret-test-token-123456".to_string(), sched)
+        AppServerState::new(
+            "super-secret-test-token-123456".to_string(),
+            sched,
+            shutdown,
+        )
     }
 
     #[tokio::test]
@@ -269,6 +294,32 @@ mod tests {
         let text = String::from_utf8(first_frame.into_data().unwrap().to_vec()).unwrap();
         assert!(text.contains("event: bootstrap"));
         assert!(text.contains("mac-mini"));
+    }
+
+    #[tokio::test]
+    async fn sse_stream_ends_on_shutdown() {
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let app = build_router(test_state_with_shutdown(shutdown_rx));
+        let resp = app
+            .oneshot(
+                HttpRequest::get("/v1/stream?interval=30s")
+                    .header(
+                        header::AUTHORIZATION,
+                        "Bearer super-secret-test-token-123456",
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let mut body = resp.into_body();
+        body.frame().await.expect("bootstrap frame").unwrap();
+
+        shutdown_tx.send(true).unwrap();
+        let end = tokio::time::timeout(Duration::from_secs(2), body.frame())
+            .await
+            .expect("stream should end promptly after shutdown");
+        assert!(end.is_none());
     }
 
     #[test]

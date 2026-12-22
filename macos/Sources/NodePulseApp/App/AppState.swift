@@ -171,7 +171,7 @@ public final class AppState {
 
     public func testConnection(node: NodeConfig, token: String) async -> Result<String, Error> {
         do {
-            let (summary, rtt) = try await client.fetchSummary(node: node, token: token)
+            let (summary, rtt) = try await client.probe(node: node, token: token)
             return .success("连接成功：\(summary.hostname)（\(summary.os)/\(summary.arch)，\(rtt) ms）")
         } catch {
             return .failure(error)

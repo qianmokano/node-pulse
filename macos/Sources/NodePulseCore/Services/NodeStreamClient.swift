@@ -2,6 +2,7 @@ import Foundation
 
 public enum NodeClientError: Error, LocalizedError, Sendable {
     case invalidEndpoint
+    case insecurePublicHTTP(String)
     case missingToken
     case unauthorized
     case httpStatus(Int)
@@ -9,6 +10,8 @@ public enum NodeClientError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidEndpoint: return "节点地址无效"
+        case .insecurePublicHTTP(let host):
+            return "已拒绝向 \(host) 明文发送 Token，请改用 https://、内网 IP 或 SSH 隧道"
         case .missingToken: return "未配置访问 Token"
         case .unauthorized: return "Token 验证失败（401）"
         case .httpStatus(let code): return "HTTP \(code)"
@@ -74,6 +77,14 @@ public actor NodeStreamClient {
             guard let url = node.connection.resolvedDirectBaseURL() else {
                 throw NodeClientError.invalidEndpoint
             }
+            // ATS is disabled app-wide (agents speak plain HTTP on private networks),
+            // so keep the Bearer token off public cleartext connections here.
+            if url.scheme?.lowercased() != "https" {
+                let host = url.host ?? ""
+                guard PrivateNetwork.isPrivateHost(host) else {
+                    throw NodeClientError.insecurePublicHTTP(host)
+                }
+            }
             return url
         }
     }
@@ -99,6 +110,20 @@ public actor NodeStreamClient {
         try validateHTTPResponse(response)
         let summary = try JSONDecoder().decode(SummaryResponse.self, from: data)
         return (summary, rttMs)
+    }
+
+    /// One-off connectivity check. Uses a throwaway node ID so it neither replaces the live
+    /// tunnel of a saved node nor leaves its own ssh process behind.
+    public func probe(node: NodeConfig, token: String) async throws -> (SummaryResponse, Int) {
+        let temporary = NodeConfig(name: node.name, connection: node.connection)
+        do {
+            let result = try await fetchSummary(node: temporary, token: token)
+            await tunnelManager.stopTunnel(nodeID: temporary.id)
+            return result
+        } catch {
+            await tunnelManager.stopTunnel(nodeID: temporary.id)
+            throw error
+        }
     }
 
     public func fetchSnapshot(node: NodeConfig, token: String) async throws -> (TelemetrySnapshot, Int) {

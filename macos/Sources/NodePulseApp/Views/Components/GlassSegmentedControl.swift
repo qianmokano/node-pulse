@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Fluid Liquid Glass segmented control utilizing `GlassEffectContainer` and `glassEffectID`
-/// for macOS 26/27 morphing selection pills.
+/// for macOS 26/27 morphing selection pills with crisp foreground contrast.
 struct GlassSegmentedControl<Option: Hashable & Identifiable>: View {
     let options: [Option]
     @Binding var selection: Option
@@ -17,7 +17,7 @@ struct GlassSegmentedControl<Option: Hashable & Identifiable>: View {
                 ForEach(options) { option in
                     let isSelected = option == selection
                     Button {
-                        withAnimation(.snappy(duration: 0.28, extraBounce: 0.08)) {
+                        withAnimation(.snappy(duration: 0.26, extraBounce: 0.06)) {
                             selection = option
                         }
                     } label: {
@@ -30,25 +30,33 @@ struct GlassSegmentedControl<Option: Hashable & Identifiable>: View {
                                 .font(.system(size: compact ? 10 : 11, weight: isSelected ? .semibold : .medium))
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, compact ? 8 : 10)
-                        .padding(.vertical, compact ? 4 : 6)
+                        .padding(.horizontal, compact ? 9 : 10)
+                        .padding(.vertical, compact ? 4.5 : 6)
                         .frame(maxWidth: compact ? nil : .infinity)
-                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.68))
                         .contentShape(Capsule())
+                        .modifier(SelectedGlassModifier(isSelected: isSelected, namespace: glassNamespace))
                     }
                     .buttonStyle(.plain)
-                    .background {
-                        if isSelected {
-                            Capsule()
-                                .fill(Color.clear)
-                                .glassEffect(.regular.interactive(), in: .capsule)
-                                .glassEffectID("selectedSegment", in: glassNamespace)
-                        }
-                    }
                 }
             }
             .padding(3)
-            .background(Color.primary.opacity(0.06), in: Capsule())
+            .background(Color.primary.opacity(0.12), in: Capsule())
+        }
+    }
+}
+
+private struct SelectedGlassModifier: ViewModifier {
+    let isSelected: Bool
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if isSelected {
+            content
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .glassEffectID("selectedSegment", in: namespace)
+        } else {
+            content
         }
     }
 }

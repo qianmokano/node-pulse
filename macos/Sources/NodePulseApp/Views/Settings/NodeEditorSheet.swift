@@ -9,6 +9,12 @@ struct NodeEditorSheet: View {
         var id: String { rawValue }
     }
 
+    /// The inputs a connection test result depends on.
+    private struct TestInput: Equatable {
+        let connection: ConnectionMode
+        let token: String
+    }
+
     let appState: AppState
     let existingNode: NodeConfig?
     @Environment(\.dismiss) private var dismiss
@@ -27,6 +33,7 @@ struct NodeEditorSheet: View {
     @State private var isPinned: Bool = false
     @State private var testStatus: String?
     @State private var isTesting = false
+    @State private var testStatusHeight: CGFloat = 0
 
     var body: some View {
         Form {
@@ -64,48 +71,65 @@ struct NodeEditorSheet: View {
             }
 
             Section("快捷操作") {
-                TextField("一键 SSH 目标（留空自动复用主机地址，支持 -p 端口）", text: $sshTarget)
-                TextField("自定义快捷链接（可选，如 https://panel.example.com）", text: $customURL)
+                TextField("一键 SSH 目标", text: $sshTarget, prompt: Text("留空自动复用主机地址，支持别名如 mini"))
+                TextField("自定义快捷链接", text: $customURL, prompt: Text(verbatim: "可选，例如 https://panel.example.com"))
                 Toggle("在状态栏摘要模式中置顶此主机", isOn: $isPinned)
-            }
-
-            if let testStatus {
-                Section {
-                    Label(
-                        testStatus,
-                        systemImage: testStatus.hasPrefix("连接成功") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                    )
-                    .font(.caption)
-                    .foregroundStyle(testStatus.hasPrefix("连接成功") ? .green : .red)
-                }
             }
         }
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .all)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button("取消") { dismiss() }
+            VStack(spacing: 8) {
+                if let testStatus {
+                    HStack(spacing: 6) {
+                        Image(systemName: testStatus.hasPrefix("连接成功") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(testStatus.hasPrefix("连接成功") ? .green : .red)
+                        // Grows with the message, then scrolls: ssh errors can span many lines.
+                        ScrollView {
+                            Text(testStatus)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                    testStatusHeight = $0
+                                }
+                        }
+                        .frame(height: min(testStatusHeight, 110))
+                        .scrollBounceBehavior(.basedOnSize)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .glassEffect(
+                        .regular.tint((testStatus.hasPrefix("连接成功") ? Color.green : Color.red).opacity(0.16)),
+                        in: ConcentricRectangle(corners: .concentric(minimum: .fixed(12)), isUniform: true)
+                    )
+                }
+
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("取消") { dismiss() }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
+                            .keyboardShortcut(.cancelAction)
+
+                        Spacer()
+
+                        Button(isTesting ? "测试中…" : "测试连接") {
+                            runTest()
+                        }
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
-                        .keyboardShortcut(.cancelAction)
+                        .disabled(isTesting || token.isEmpty)
 
-                    Spacer()
-
-                    Button(isTesting ? "测试中…" : "测试连接") {
-                        runTest()
+                        Button("保存") {
+                            save()
+                        }
+                        .buttonStyle(.glassProminent)
+                        .buttonBorderShape(.capsule)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
-                    .disabled(isTesting || token.isEmpty)
-
-                    Button("保存") {
-                        save()
-                    }
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.capsule)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .padding(.horizontal, 16)
@@ -113,6 +137,11 @@ struct NodeEditorSheet: View {
         }
         .frame(width: 480, height: 500)
         .onAppear { populateInitialValues() }
+        .onChange(of: testInput) { testStatus = nil }
+    }
+
+    private var testInput: TestInput {
+        TestInput(connection: buildNodeConfig().connection, token: token)
     }
 
     private func populateInitialValues() {
@@ -175,10 +204,12 @@ struct NodeEditorSheet: View {
         isTesting = true
         testStatus = nil
         let candidate = buildNodeConfig()
-        let currentToken = token
+        let input = testInput
         Task {
-            let result = await appState.testConnection(node: candidate, token: currentToken)
+            let result = await appState.testConnection(node: candidate, token: input.token)
             isTesting = false
+            // Parameters were edited while testing, so this result no longer applies.
+            guard input == testInput else { return }
             switch result {
             case .success(let msg):
                 testStatus = msg

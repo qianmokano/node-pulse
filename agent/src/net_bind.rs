@@ -2,7 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindResolution {
-    pub addr: SocketAddr,
+    pub addrs: Vec<SocketAddr>,
     pub note: Option<String>,
 }
 
@@ -45,25 +45,35 @@ fn pick_tailscale_ipv4(ips: impl IntoIterator<Item = IpAddr>) -> Option<Ipv4Addr
     })
 }
 
-pub fn resolve_bind_addr(
+/// The first returned address is the primary one; any others are best effort.
+fn resolve_auto_tailscale(tailscale_ip: Option<Ipv4Addr>, port: u16) -> BindResolution {
+    let loopback = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
+    match tailscale_ip {
+        // Bind both Tailscale IP (direct tailnet) and 127.0.0.1 (SSH tunnel / local)
+        Some(ip) => BindResolution {
+            addrs: vec![SocketAddr::new(IpAddr::V4(ip), port), loopback],
+            note: None,
+        },
+        None => BindResolution {
+            addrs: vec![loopback],
+            note: Some(
+                "Tailscale interface not detected; falling back to 127.0.0.1 (suitable for SSH tunnel mode)"
+                    .to_string(),
+            ),
+        },
+    }
+}
+
+pub fn resolve_bind_addrs(
     listen: &str,
     default_port: u16,
     allow_all_interfaces: bool,
 ) -> Result<BindResolution, BindError> {
     if listen.eq_ignore_ascii_case("auto-tailscale") {
-        if let Some(ts_ip) = detect_tailscale_ipv4() {
-            return Ok(BindResolution {
-                addr: SocketAddr::new(IpAddr::V4(ts_ip), default_port),
-                note: None,
-            });
-        }
-        return Ok(BindResolution {
-            addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), default_port),
-            note: Some(
-                "Tailscale interface not detected; falling back to 127.0.0.1 (suitable for SSH tunnel mode)"
-                    .to_string(),
-            ),
-        });
+        return Ok(resolve_auto_tailscale(
+            detect_tailscale_ipv4(),
+            default_port,
+        ));
     }
 
     let addr: SocketAddr = listen
@@ -74,7 +84,10 @@ pub fn resolve_bind_addr(
         return Err(BindError::UnsafeWildcard(addr));
     }
 
-    Ok(BindResolution { addr, note: None })
+    Ok(BindResolution {
+        addrs: vec![addr],
+        note: None,
+    })
 }
 
 #[cfg(test)]
@@ -93,20 +106,52 @@ mod tests {
 
     #[test]
     fn refuses_wildcard_unless_opted_in() {
-        let err = resolve_bind_addr("0.0.0.0:9199", 9199, false).unwrap_err();
+        let err = resolve_bind_addrs("0.0.0.0:9199", 9199, false).unwrap_err();
         assert!(matches!(err, BindError::UnsafeWildcard(_)));
 
-        let ok = resolve_bind_addr("0.0.0.0:9199", 9199, true).unwrap();
-        assert_eq!(ok.addr, "0.0.0.0:9199".parse::<SocketAddr>().unwrap());
+        let ok = resolve_bind_addrs("0.0.0.0:9199", 9199, true).unwrap();
+        assert_eq!(
+            ok.addrs,
+            vec!["0.0.0.0:9199".parse::<SocketAddr>().unwrap()]
+        );
     }
 
     #[test]
     fn allows_explicit_loopback_and_tailscale() {
-        let local = resolve_bind_addr("127.0.0.1:9199", 9199, false).unwrap();
-        assert_eq!(local.addr, "127.0.0.1:9199".parse::<SocketAddr>().unwrap());
+        let local = resolve_bind_addrs("127.0.0.1:9199", 9199, false).unwrap();
+        assert_eq!(
+            local.addrs,
+            vec!["127.0.0.1:9199".parse::<SocketAddr>().unwrap()]
+        );
 
-        let ts = resolve_bind_addr("100.64.0.13:9199", 9199, false).unwrap();
-        assert_eq!(ts.addr, "100.64.0.13:9199".parse::<SocketAddr>().unwrap());
+        let ts = resolve_bind_addrs("100.64.0.13:9199", 9199, false).unwrap();
+        assert_eq!(
+            ts.addrs,
+            vec!["100.64.0.13:9199".parse::<SocketAddr>().unwrap()]
+        );
+    }
+
+    #[test]
+    fn auto_tailscale_binds_tailnet_first_then_loopback() {
+        let res = resolve_auto_tailscale(Some(Ipv4Addr::new(100, 64, 0, 13)), 9300);
+        assert_eq!(
+            res.addrs,
+            vec![
+                "100.64.0.13:9300".parse::<SocketAddr>().unwrap(),
+                "127.0.0.1:9300".parse::<SocketAddr>().unwrap(),
+            ]
+        );
+        assert!(res.note.is_none());
+    }
+
+    #[test]
+    fn auto_tailscale_falls_back_to_loopback_with_note() {
+        let res = resolve_auto_tailscale(None, 9300);
+        assert_eq!(
+            res.addrs,
+            vec!["127.0.0.1:9300".parse::<SocketAddr>().unwrap()]
+        );
+        assert!(res.note.is_some());
     }
 
     #[test]
