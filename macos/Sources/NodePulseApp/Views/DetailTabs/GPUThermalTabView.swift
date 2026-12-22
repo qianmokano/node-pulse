@@ -6,23 +6,13 @@ struct GPUThermalTabView: View {
     let history: [HistoryPoint]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 11) {
             if snapshot.gpu.available && !snapshot.gpu.devices.isEmpty {
                 ForEach(snapshot.gpu.devices) { device in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text(device.name)
-                                .font(.system(size: 12, weight: .semibold))
-                            Spacer()
-                            if let vendor = snapshot.gpu.vendor {
-                                Text(vendor.uppercased())
-                                    .font(.system(size: 9, weight: .semibold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1.5)
-                                    .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                            }
-                        }
-
+                    PulseSectionCard(
+                        title: device.name,
+                        trailing: snapshot.gpu.vendor?.uppercased()
+                    ) {
                         if let util = device.utilizationPercent {
                             MetricBarView(label: "GPU 利用率", percent: util, detail: String(format: "%.1f%%", util))
                         }
@@ -39,6 +29,7 @@ struct GPUThermalTabView: View {
                         HStack(spacing: 14) {
                             if let temp = device.temperatureC {
                                 Label(String(format: "%.1f°C", temp), systemImage: "thermometer.medium")
+                                    .foregroundStyle(PulseMetrics.temperatureColor(for: temp))
                             }
                             if let power = device.powerWatts {
                                 if let limit = device.powerLimitWatts {
@@ -49,24 +40,26 @@ struct GPUThermalTabView: View {
                             }
                             Spacer()
                         }
-                        .font(.system(size: 10))
+                        .font(.system(size: 10.5, weight: .medium))
+                        .monospacedDigit()
                         .foregroundStyle(.secondary)
                     }
-                    .padding(10)
-                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
                 }
             } else {
-                emptyBox("该主机未检测到受支持的 GPU（支持 Apple Silicon 与 Linux NVIDIA）")
+                ContentUnavailableView(
+                    "未检测到受支持的 GPU",
+                    systemImage: "cpu",
+                    description: Text("支持 Apple Silicon（免 sudo IOKit/IOReport）与 Linux NVIDIA 显卡")
+                )
+                .padding(.vertical, 8)
+                .pulseCardSurface(cornerMinimum: 14)
             }
 
-            // Power breakdown (Apple Silicon / NVIDIA)
             if hasPowerMetrics {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("实时功耗分布")
-                        .font(.system(size: 11, weight: .semibold))
-                    HStack(spacing: 10) {
+                PulseSectionCard(title: "实时功耗分布") {
+                    HStack(spacing: 8) {
                         if let soc = snapshot.thermal.socPowerWatts {
-                            powerTile("SoC 总功耗", soc, .orange)
+                            powerTile("SoC", soc, .orange)
                         }
                         if let cpu = snapshot.thermal.cpuPowerWatts {
                             powerTile("CPU", cpu, .blue)
@@ -79,48 +72,35 @@ struct GPUThermalTabView: View {
                         }
                     }
                 }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            // Thermal sensors
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("温度传感器")
-                        .font(.system(size: 11, weight: .semibold))
-                    Spacer()
-                    if let cpuTemp = snapshot.thermal.cpuTempC {
-                        Text(String(format: "CPU %.1f°C", cpuTemp))
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(cpuTemp >= 85 ? .red : (cpuTemp >= 70 ? .orange : .green))
-                    }
-                }
-
+            PulseSectionCard(
+                title: "温度传感器",
+                trailing: snapshot.thermal.cpuTempC.map { String(format: "CPU %.1f°C", $0) }
+            ) {
                 if snapshot.thermal.sensors.isEmpty {
                     Text("无可用温度传感器读数")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
-                    ForEach(snapshot.thermal.sensors) { sensor in
-                        HStack {
-                            Text(sensor.name)
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                            Spacer()
-                            Text(String(format: "%.1f°C", sensor.tempC))
-                                .font(.system(size: 10, weight: .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(sensor.tempC >= 85 ? .red : (sensor.tempC >= 70 ? .orange : .primary))
+                    VStack(spacing: 6) {
+                        ForEach(snapshot.thermal.sensors) { sensor in
+                            HStack {
+                                Text(sensor.name)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                Spacer()
+                                Text(String(format: "%.1f°C", sensor.tempC))
+                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .monospacedDigit()
+                                    .contentTransition(.numericText())
+                                    .foregroundStyle(PulseMetrics.temperatureColor(for: sensor.tempC))
+                            }
                         }
                     }
                 }
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
         }
     }
 
@@ -134,25 +114,17 @@ struct GPUThermalTabView: View {
     private func powerTile(_ title: String, _ watts: Double, _ tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 9))
+                .font(.system(size: 9.5, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(String(format: "%.1fW", watts))
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 13, weight: .bold, design: .rounded))
                 .monospacedDigit()
+                .contentTransition(.numericText())
                 .foregroundStyle(tint)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
-    }
-
-    private func emptyBox(_ message: String) -> some View {
-        Text(message)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .background(tint.opacity(0.11), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(10)), isUniform: true))
     }
 }

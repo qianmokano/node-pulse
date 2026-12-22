@@ -9,9 +9,18 @@ struct NodeCardView: View {
     let onSSH: () -> Void
     let onCopyIP: () -> Void
     let onTogglePin: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    private var isOffline: Bool {
+        if case .offline = state.status { return true }
+        return false
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 9) {
             topRow
             if let summary = state.effectiveSummary {
                 metricsGrid(summary: summary)
@@ -20,21 +29,25 @@ struct NodeCardView: View {
                 statusPlaceholderRow
             }
         }
-        .padding(11)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(Color.primary.opacity(0.04))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(borderColor, lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(12)
+        .pulseCardSurface(isHovered: isHovered, isOffline: isOffline, cornerMinimum: 16)
+        .contentShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(16)), isUniform: true))
+        .onHover { hovering in
+            isHovered = hovering
+        }
         .onTapGesture(perform: onSelect)
         .contextMenu {
-            Button("在 \(terminalName) 中打开 SSH", action: onSSH)
-            Button("复制地址（\(node.connection.copyableAddress)）", action: onCopyIP)
-            Button(node.isPinnedInMenuBar ? "取消状态栏置顶" : "置顶到状态栏摘要", action: onTogglePin)
+            Button("在 \(terminalName) 中打开 SSH", systemImage: "terminal", action: onSSH)
+            Button("复制地址（\(node.connection.copyableAddress)）", systemImage: "doc.on.doc", action: onCopyIP)
+            Divider()
+            Button("编辑节点 / 配置 Token…", systemImage: "pencil", action: onEdit)
+            Button(
+                node.isPinnedInMenuBar ? "取消状态栏置顶" : "置顶到状态栏摘要",
+                systemImage: node.isPinnedInMenuBar ? "pin.slash" : "pin",
+                action: onTogglePin
+            )
+            Divider()
+            Button("删除节点", systemImage: "trash", role: .destructive, action: onDelete)
         }
     }
 
@@ -46,7 +59,7 @@ struct NodeCardView: View {
             )
 
             Text(node.name)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
                 .lineLimit(1)
 
             if node.isPinnedInMenuBar {
@@ -55,62 +68,74 @@ struct NodeCardView: View {
                     .foregroundStyle(.orange)
             }
 
-            badge(node.connection.badgeLabel, color: .accentColor)
+            PulseTagPill(text: node.connection.badgeLabel, tint: .accentColor, prominent: true)
 
             if let os = state.effectiveSummary?.os {
-                badge(os == "macos" ? "macOS" : os.capitalized, color: .secondary)
+                PulseTagPill(text: os == "macos" ? "macOS" : os.capitalized, tint: .secondary)
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
             if let rtt = state.rttMs, state.status.isOnline {
                 Text("\(rtt)ms")
-                    .font(.system(size: 10))
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
                     .foregroundStyle(.secondary)
             }
 
             Button(action: onSSH) {
-                HStack(spacing: 3) {
-                    Image(systemName: "terminal")
-                    Text("SSH")
-                }
-                .font(.system(size: 10, weight: .medium))
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 5))
+                Label("SSH", systemImage: "terminal")
+                    .font(.system(size: 10.5, weight: .semibold))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .controlSize(.mini)
             .help("在 \(terminalName) 中打开 SSH")
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .opacity(isHovered ? 1 : 0.55)
         }
     }
 
     private func metricsGrid(summary: SummaryResponse) -> some View {
-        HStack(spacing: 10) {
-            VStack(spacing: 6) {
-                HStack(spacing: 8) {
+        HStack(spacing: 12) {
+            VStack(spacing: 7) {
+                HStack(spacing: 10) {
                     MetricBarView(label: "CPU", percent: summary.cpuPercent)
                     MetricBarView(label: "RAM", percent: summary.memoryPercent)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     if let gpu = summary.gpuPercent {
                         MetricBarView(label: "GPU", percent: gpu)
                     } else {
-                        MetricBarView(label: "Load", percent: min(summary.load1 * 20, 100), detail: String(format: "%.2f", summary.load1))
+                        MetricBarView(
+                            label: "Load",
+                            percent: min(summary.load1 * 20, 100),
+                            detail: String(format: "%.2f", summary.load1)
+                        )
                     }
                     MetricBarView(label: "DSK", percent: summary.maxDiskPercent)
                 }
             }
 
-            SparklineView(points: state.history, valueKeyPath: \.cpuPercent, tint: .accentColor, height: 34)
-                .frame(width: 68)
+            SparklineView(
+                points: state.history,
+                valueKeyPath: \.cpuPercent,
+                tint: PulseMetrics.thresholdColor(for: summary.cpuPercent),
+                height: 38
+            )
+            .frame(width: 72)
         }
     }
 
     private func bottomMetadataRow(summary: SummaryResponse) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 9) {
             if let temp = summary.cpuTempC {
                 Label(String(format: "%.0f°C", temp), systemImage: "thermometer.medium")
+                    .foregroundStyle(temp >= 80 ? .orange : .secondary)
             }
             if let power = summary.socPowerWatts {
                 Label(String(format: "%.1fW", power), systemImage: "bolt.fill")
@@ -120,52 +145,63 @@ struct NodeCardView: View {
                     .foregroundStyle(summary.dockerUnhealthy > 0 ? .red : .secondary)
             }
             Spacer()
-            Text("↓\(MetricFormatting.rate(summary.rxBytesPerSec)) ↑\(MetricFormatting.rate(summary.txBytesPerSec))")
+            Text("↓\(MetricFormatting.rate(summary.rxBytesPerSec))  ↑\(MetricFormatting.rate(summary.txBytesPerSec))")
                 .monospacedDigit()
+                .contentTransition(.numericText())
         }
-        .font(.system(size: 10))
+        .font(.system(size: 10, weight: .medium))
         .foregroundStyle(.secondary)
     }
 
     private var statusPlaceholderRow: some View {
-        HStack {
+        HStack(spacing: 8) {
             switch state.status {
             case .idle, .connecting:
+                Image(systemName: "dot.radiowaves.left.and.right")
+                    .foregroundStyle(.orange)
+                    .symbolEffect(.pulse.byLayer, options: .repeating)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("正在连接…")
+                        .font(.system(size: 11, weight: .medium))
+                    Text(node.connection.displayAddress)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            case .offline(let reason):
+                HStack(spacing: 6) {
+                    Image(systemName: reason.contains("Token") ? "key.slash.fill" : "wifi.slash")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(Color.red.opacity(0.85), in: Circle())
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(reason)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(node.connection.displayAddress)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 4)
+                Button(reason.contains("Token") ? "配置 Token" : "编辑") {
+                    onEdit()
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.mini)
+            case .online:
                 ProgressView()
                     .controlSize(.small)
-                Text("正在连接 \(node.connection.displayAddress)…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            case .offline(let reason):
-                Image(systemName: "wifi.slash")
-                    .foregroundStyle(.red)
-                Text("离线：\(reason)")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(2)
-            case .online:
                 Text("已连接，等待快照…")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Spacer()
             }
-            Spacer()
         }
-        .padding(.vertical, 6)
-    }
-
-    private var borderColor: Color {
-        if case .offline = state.status {
-            return Color.red.opacity(0.35)
-        }
-        return Color.primary.opacity(0.08)
-    }
-
-    private func badge(_ text: String, color: Color) -> some View {
-        Text(text)
-            .font(.system(size: 9, weight: .semibold))
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1.5)
-            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-            .foregroundStyle(color)
+        .padding(.vertical, 4)
     }
 }

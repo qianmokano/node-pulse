@@ -17,7 +17,7 @@
     <key>CFBundleExecutable</key>
     <string>NodePulse</string>
     <key>LSMinimumSystemVersion</key>
-    <string>14.0</string>
+    <string>27.0</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>

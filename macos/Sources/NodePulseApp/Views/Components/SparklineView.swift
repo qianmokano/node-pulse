@@ -6,41 +6,55 @@ struct SparklineView: View {
     let points: [HistoryPoint]
     let valueKeyPath: KeyPath<HistoryPoint, Double>
     var tint: Color = .accentColor
-    var height: CGFloat = 28
+    var height: CGFloat = 32
+    var showLiveDot: Bool = true
 
     var body: some View {
         if points.count < 2 {
-            RoundedRectangle(cornerRadius: 4)
+            ConcentricRectangle(corners: .concentric(minimum: .fixed(8)), isUniform: true)
                 .fill(Color.primary.opacity(0.04))
                 .frame(height: height)
                 .overlay {
                     Text("采样中…")
-                        .font(.system(size: 9))
+                        .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(.tertiary)
                 }
         } else {
-            Chart(Array(points.enumerated()), id: \.offset) { idx, point in
-                let val = min(max(point[keyPath: valueKeyPath], 0), 100)
-                AreaMark(
-                    x: .value("T", idx),
-                    y: .value("V", val)
-                )
-                .interpolationMethod(.catmullRom)
-                .foregroundStyle(
-                    LinearGradient(
-                        colors: [tint.opacity(0.28), tint.opacity(0.02)],
-                        startPoint: .top,
-                        endPoint: .bottom
+            let indexed = Array(points.enumerated())
+            Chart {
+                ForEach(indexed, id: \.offset) { idx, point in
+                    let val = min(max(point[keyPath: valueKeyPath], 0), 100)
+                    AreaMark(
+                        x: .value("T", idx),
+                        y: .value("V", val)
                     )
-                )
+                    .interpolationMethod(.catmullRom)
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [tint.opacity(0.32), tint.opacity(0.01)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
 
-                LineMark(
-                    x: .value("T", idx),
-                    y: .value("V", val)
-                )
-                .interpolationMethod(.catmullRom)
-                .lineStyle(StrokeStyle(lineWidth: 1.5))
-                .foregroundStyle(tint)
+                    LineMark(
+                        x: .value("T", idx),
+                        y: .value("V", val)
+                    )
+                    .interpolationMethod(.catmullRom)
+                    .lineStyle(StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(tint)
+                }
+
+                if showLiveDot, let last = indexed.last {
+                    let lastVal = min(max(last.element[keyPath: valueKeyPath], 0), 100)
+                    PointMark(
+                        x: .value("T", last.offset),
+                        y: .value("V", lastVal)
+                    )
+                    .symbolSize(18)
+                    .foregroundStyle(tint)
+                }
             }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)

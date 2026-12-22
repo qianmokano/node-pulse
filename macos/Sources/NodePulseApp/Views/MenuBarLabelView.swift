@@ -8,6 +8,8 @@ struct MenuBarLabelView: View {
         HStack(spacing: 4) {
             Image(systemName: iconName)
                 .symbolRenderingMode(.hierarchical)
+                .imageScale(.medium)
+
             Circle()
                 .fill(statusColor)
                 .frame(width: 6, height: 6)
@@ -18,13 +20,14 @@ struct MenuBarLabelView: View {
                 Text("\(shortName(node.name)) \(Int(summary.cpuPercent.rounded()))%·\(Int(summary.memoryPercent.rounded()))%")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .monospacedDigit()
+                    .contentTransition(.numericText())
             }
         }
     }
 
     private var iconName: String {
         switch appState.overallHealth {
-        case .critical: return "exclamationmark.triangle"
+        case .critical: return "exclamationmark.triangle.fill"
         default: return "server.rack"
         }
     }

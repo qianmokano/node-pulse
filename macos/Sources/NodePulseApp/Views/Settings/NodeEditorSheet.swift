@@ -4,7 +4,7 @@ import SwiftUI
 struct NodeEditorSheet: View {
     enum ModeKind: String, CaseIterable, Identifiable {
         case tailscale = "Tailscale"
-        case direct = "直连 HTTP/HTTPS"
+        case direct = "直连 HTTP/S"
         case sshTunnel = "SSH 隧道"
         var id: String { rawValue }
     }
@@ -29,74 +29,89 @@ struct NodeEditorSheet: View {
     @State private var isTesting = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section("基本信息") {
-                    TextField("显示名称（如 mac-mini / vps-sg）", text: $name)
-                    Picker("接入方式", selection: $modeKind) {
-                        ForEach(ModeKind.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
+        Form {
+            Section("基本信息") {
+                TextField("显示名称（如 mac-mini / vps-sg）", text: $name)
+                GlassSegmentedControl(
+                    options: ModeKind.allCases,
+                    selection: $modeKind,
+                    label: \.rawValue
+                )
+            }
+
+            Section("连接参数") {
+                switch modeKind {
+                case .tailscale:
+                    TextField("Tailscale IP 或 MagicDNS", text: $tailscaleHost)
+                    TextField("Agent 端口", text: $tailscalePort)
+                case .direct:
+                    TextField("URL（如 http://192.168.1.10:9199）", text: $directURL)
+                    Toggle("允许自签名 HTTPS 证书", isOn: $allowInsecureTLS)
+                case .sshTunnel:
+                    TextField("SSH 主机（支持 ~/.ssh/config 别名，如 mini）", text: $sshTunnelHost)
+                    TextField("远端 Agent 本地端口", text: $sshRemotePort)
                 }
 
-                Section("连接参数") {
-                    switch modeKind {
-                    case .tailscale:
-                        TextField("Tailscale IP 或 MagicDNS", text: $tailscaleHost)
-                        TextField("Agent 端口", text: $tailscalePort)
-                    case .direct:
-                        TextField("URL（如 http://192.168.1.10:9199）", text: $directURL)
-                        Toggle("允许自签名 HTTPS 证书", isOn: $allowInsecureTLS)
-                    case .sshTunnel:
-                        TextField("SSH 主机（支持 ~/.ssh/config 别名，如 mini）", text: $sshTunnelHost)
-                        TextField("远端 Agent 本地端口", text: $sshRemotePort)
+                HStack {
+                    SecureField("Bearer Token（存入 macOS Keychain）", text: $token)
+                    Button("生成") {
+                        token = QuickActionRunner.generateSecureToken()
                     }
-
-                    HStack {
-                        SecureField("Bearer Token（存入 macOS Keychain）", text: $token)
-                        Button("生成") {
-                            token = QuickActionRunner.generateSecureToken()
-                        }
-                    }
-                }
-
-                Section("快捷操作") {
-                    TextField("一键 SSH 目标（留空自动复用主机地址，支持 -p 端口）", text: $sshTarget)
-                    TextField("自定义快捷链接（可选，如 https://panel.example.com）", text: $customURL)
-                    Toggle("在状态栏摘要模式中置顶此主机", isOn: $isPinned)
-                }
-
-                if let testStatus {
-                    Text(testStatus)
-                        .font(.caption)
-                        .foregroundStyle(testStatus.hasPrefix("连接成功") ? .green : .red)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
                 }
             }
-            .formStyle(.grouped)
 
-            Divider()
-
-            HStack {
-                Button("取消") { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(isTesting ? "测试中…" : "测试连接") {
-                    runTest()
-                }
-                .disabled(isTesting || token.isEmpty)
-
-                Button("保存") {
-                    save()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            Section("快捷操作") {
+                TextField("一键 SSH 目标（留空自动复用主机地址，支持 -p 端口）", text: $sshTarget)
+                TextField("自定义快捷链接（可选，如 https://panel.example.com）", text: $customURL)
+                Toggle("在状态栏摘要模式中置顶此主机", isOn: $isPinned)
             }
-            .padding(12)
+
+            if let testStatus {
+                Section {
+                    Label(
+                        testStatus,
+                        systemImage: testStatus.hasPrefix("连接成功") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(testStatus.hasPrefix("连接成功") ? .green : .red)
+                }
+            }
         }
-        .frame(width: 470, height: 470)
+        .formStyle(.grouped)
+        .scrollEdgeEffectStyle(.soft, for: .all)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("取消") { dismiss() }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                        .keyboardShortcut(.cancelAction)
+
+                    Spacer()
+
+                    Button(isTesting ? "测试中…" : "测试连接") {
+                        runTest()
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .disabled(isTesting || token.isEmpty)
+
+                    Button("保存") {
+                        save()
+                    }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .frame(width: 480, height: 500)
         .onAppear { populateInitialValues() }
     }
 

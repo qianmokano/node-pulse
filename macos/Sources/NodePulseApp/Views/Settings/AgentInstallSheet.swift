@@ -2,16 +2,24 @@ import NodePulseCore
 import SwiftUI
 
 struct AgentInstallSheet: View {
+    enum TargetOS: String, CaseIterable, Identifiable {
+        case linux = "Linux (systemd)"
+        case macos = "macOS Apple Silicon"
+        var id: String { rawValue }
+        var key: String { self == .linux ? "linux" : "macos" }
+    }
+
     @Environment(\.dismiss) private var dismiss
-    @State private var targetOS: String = "linux"
+    @State private var targetOS: TargetOS = .linux
     @State private var listenMode: String = "auto-tailscale"
     @State private var port: String = "9199"
     @State private var token: String = QuickActionRunner.generateSecureToken()
-    @State private var copied = false
+    @State private var copiedCommand = false
+    @State private var copiedToken = false
 
     private var commandText: String {
         QuickActionRunner.buildAgentInstallCommand(
-            os: targetOS,
+            os: targetOS.key,
             token: token,
             listen: listenMode,
             port: Int(port) ?? 9199
@@ -19,51 +27,76 @@ struct AgentInstallSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("生成远端 pulse-agent 安装命令")
-                .font(.headline)
-
-            Picker("目标系统", selection: $targetOS) {
-                Text("Linux (systemd)").tag("linux")
-                Text("macOS Apple Silicon (LaunchAgent)").tag("macos")
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("生成远端 pulse-agent 安装命令")
+                    .font(.headline)
+                Text("默认仅监听本机 Tailscale 地址（100.64.0.0/10），确保内网隔离安全。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
-            .pickerStyle(.segmented)
 
-            HStack {
+            GlassSegmentedControl(
+                options: TargetOS.allCases,
+                selection: $targetOS,
+                label: \.rawValue
+            )
+
+            HStack(spacing: 8) {
                 TextField("监听策略（auto-tailscale 或 127.0.0.1:9199）", text: $listenMode)
+                    .textFieldStyle(.roundedBorder)
                 TextField("端口", text: $port)
+                    .textFieldStyle(.roundedBorder)
                     .frame(width: 72)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 TextField("随机 Token", text: $token)
                     .font(.system(.caption, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
                 Button("重新生成") {
                     token = QuickActionRunner.generateSecureToken()
+                    copiedCommand = false
+                    copiedToken = false
                 }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
             }
 
             Text(commandText)
                 .font(.system(size: 11, design: .monospaced))
                 .textSelection(.enabled)
-                .padding(10)
+                .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                .pulseCardSurface(cornerMinimum: 12)
 
-            HStack {
-                Button("关闭") { dismiss() }
-                Spacer()
-                Button("复制 Token") {
-                    QuickActionRunner.copyToClipboard(token)
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button("关闭") { dismiss() }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                        .keyboardShortcut(.cancelAction)
+
+                    Spacer()
+
+                    Button(copiedToken ? "已复制 Token ✓" : "复制 Token") {
+                        QuickActionRunner.copyToClipboard(token)
+                        copiedToken = true
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+
+                    Button(copiedCommand ? "已复制命令 ✓" : "复制安装命令") {
+                        QuickActionRunner.copyToClipboard(commandText)
+                        copiedCommand = true
+                    }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
                 }
-                Button(copied ? "已复制命令 ✓" : "复制安装命令") {
-                    QuickActionRunner.copyToClipboard(commandText)
-                    copied = true
-                }
-                .buttonStyle(.borderedProminent)
             }
         }
-        .padding(16)
-        .frame(width: 500)
+        .padding(18)
+        .frame(width: 520)
     }
 }

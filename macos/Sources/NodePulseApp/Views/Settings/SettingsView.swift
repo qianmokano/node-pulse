@@ -10,12 +10,14 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
-            nodesTab
-                .tabItem { Label("节点管理", systemImage: "server.rack") }
-            generalTab
-                .tabItem { Label("通用与告警", systemImage: "slider.horizontal.3") }
+            Tab("节点管理", systemImage: "server.rack") {
+                nodesTab
+            }
+            Tab("通用与告警", systemImage: "slider.horizontal.3") {
+                generalTab
+            }
         }
-        .frame(width: 540, height: 420)
+        .frame(width: 560, height: 440)
         .sheet(isPresented: $showingNewNode) {
             NodeEditorSheet(appState: appState, existingNode: nil)
         }
@@ -31,66 +33,102 @@ struct SettingsView: View {
     }
 
     private var nodesTab: some View {
-        VStack(spacing: 0) {
-            List {
-                ForEach(appState.nodes) { node in
-                    HStack(spacing: 10) {
-                        StatusDotView(
-                            isOnline: appState.runtimeStates[node.id]?.status.isOnline == true,
-                            isConnecting: appState.runtimeStates[node.id]?.status == .connecting
-                        )
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(node.name)
-                                    .font(.headline)
-                                Text(node.connection.badgeLabel)
-                                    .font(.caption2)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
-                                if node.isPinnedInMenuBar {
-                                    Image(systemName: "pin.fill")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
+        Group {
+            if appState.nodes.isEmpty {
+                ContentUnavailableView {
+                    Label("暂无监控节点", systemImage: "server.rack")
+                } description: {
+                    Text("从 Tailscale 一键导入，或手动添加直连 / SSH 隧道节点。")
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 8) {
+                        ForEach(appState.nodes) { node in
+                            HStack(spacing: 10) {
+                                StatusDotView(
+                                    isOnline: appState.runtimeStates[node.id]?.status.isOnline == true,
+                                    isConnecting: appState.runtimeStates[node.id]?.status == .connecting
+                                )
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(node.name)
+                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                        PulseTagPill(text: node.connection.badgeLabel, tint: .accentColor)
+                                        if node.isPinnedInMenuBar {
+                                            Image(systemName: "pin.fill")
+                                                .font(.caption2)
+                                                .foregroundStyle(.orange)
+                                        }
+                                    }
+                                    Text(node.connection.displayAddress)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                GlassEffectContainer(spacing: 6) {
+                                    HStack(spacing: 6) {
+                                        Button("编辑") {
+                                            editingNode = node
+                                        }
+                                        .buttonStyle(.glass)
+                                        .buttonBorderShape(.capsule)
+                                        .controlSize(.small)
+
+                                        Button(role: .destructive) {
+                                            appState.deleteNode(id: node.id)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .frame(width: 22, height: 22)
+                                        }
+                                        .buttonStyle(.glass)
+                                        .buttonBorderShape(.circle)
+                                        .controlSize(.small)
+                                    }
                                 }
                             }
-                            Text(node.connection.displayAddress)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .pulseCardSurface(cornerMinimum: 13)
                         }
-                        Spacer()
-                        Button("编辑") {
-                            editingNode = node
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-
-                        Button(role: .destructive) {
-                            appState.deleteNode(id: node.id)
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                        .buttonStyle(.borderless)
                     }
-                    .padding(.vertical, 3)
+                    .padding(14)
+                }
+                .scrollEdgeEffectStyle(.soft, for: .all)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button {
+                        showingTailscaleImport = true
+                    } label: {
+                        Label("从 Tailscale 导入", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+
+                    Button {
+                        showingNewNode = true
+                    } label: {
+                        Label("手动添加", systemImage: "plus")
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+
+                    Spacer()
+
+                    Button {
+                        showingAgentInstaller = true
+                    } label: {
+                        Label("安装命令", systemImage: "terminal")
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
                 }
             }
-
-            Divider()
-
-            HStack {
-                Button("从 Tailscale 导入…") {
-                    showingTailscaleImport = true
-                }
-                Button("手动添加节点…") {
-                    showingNewNode = true
-                }
-                Spacer()
-                Button("生成 Agent 安装命令…") {
-                    showingAgentInstaller = true
-                }
-            }
-            .padding(12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
         }
     }
 
@@ -167,6 +205,6 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .padding(8)
+        .scrollEdgeEffectStyle(.soft, for: .all)
     }
 }

@@ -6,21 +6,54 @@ struct OverviewTabView: View {
     let history: [HistoryPoint]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            sectionCard(title: "CPU · \(String(format: "%.1f%%", snapshot.cpu.usagePercent))") {
-                SparklineView(points: history, valueKeyPath: \.cpuPercent, tint: .blue, height: 48)
-                HStack {
-                    Text(snapshot.host.cpuModel)
-                        .lineLimit(1)
-                    Spacer()
-                    Text("\(snapshot.host.cpuCoresLogical) 核 · Load \(String(format: "%.2f / %.2f / %.2f", snapshot.cpu.load1, snapshot.cpu.load5, snapshot.cpu.load15))")
-                        .monospacedDigit()
+        VStack(alignment: .leading, spacing: 11) {
+            // Hero circular capacity gauges
+            HStack(spacing: 9) {
+                MetricRingGauge(
+                    title: "CPU",
+                    percent: snapshot.cpu.usagePercent,
+                    subtitle: "\(snapshot.host.cpuCoresLogical) 核"
+                )
+                MetricRingGauge(
+                    title: "内存",
+                    percent: snapshot.memory.usedPercent,
+                    subtitle: MetricFormatting.bytes(snapshot.memory.usedBytes)
+                )
+                if let gpuPct = snapshot.primaryGpuPercent {
+                    MetricRingGauge(
+                        title: "GPU",
+                        percent: gpuPct,
+                        subtitle: snapshot.thermal.socPowerWatts.map { String(format: "%.1fW", $0) } ?? (snapshot.gpu.vendor?.uppercased() ?? "GPU")
+                    )
+                } else {
+                    MetricRingGauge(
+                        title: "磁盘",
+                        percent: snapshot.maxDiskPercent,
+                        subtitle: snapshot.disks.first?.mountPoint ?? "/"
+                    )
                 }
-                .font(.system(size: 10))
-                .foregroundStyle(.secondary)
             }
 
-            sectionCard(title: "内存 · \(MetricFormatting.bytes(snapshot.memory.usedBytes)) / \(MetricFormatting.bytes(snapshot.memory.totalBytes))") {
+            PulseSectionCard(
+                title: "CPU 负载趋势",
+                trailing: String(format: "%.1f%% · Load %.2f / %.2f / %.2f", snapshot.cpu.usagePercent, snapshot.cpu.load1, snapshot.cpu.load5, snapshot.cpu.load15)
+            ) {
+                SparklineView(points: history, valueKeyPath: \.cpuPercent, tint: .blue, height: 50)
+
+                if !snapshot.cpu.perCorePercent.isEmpty {
+                    perCoreHeatmap(cores: snapshot.cpu.perCorePercent)
+                }
+
+                Text(snapshot.host.cpuModel)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            PulseSectionCard(
+                title: "内存构成",
+                trailing: "\(MetricFormatting.bytes(snapshot.memory.usedBytes)) / \(MetricFormatting.bytes(snapshot.memory.totalBytes))"
+            ) {
                 MetricBarView(
                     label: "压力：\(snapshot.memory.pressure)",
                     percent: snapshot.memory.usedPercent,
@@ -28,46 +61,39 @@ struct OverviewTabView: View {
                 )
                 SparklineView(points: history, valueKeyPath: \.memoryPercent, tint: .purple, height: 34)
                 HStack {
-                    Text("可用：\(MetricFormatting.bytes(snapshot.memory.availableBytes))")
+                    Text("可用 \(MetricFormatting.bytes(snapshot.memory.availableBytes))")
                     Spacer()
                     if snapshot.memory.swapTotalBytes > 0 {
-                        Text("Swap：\(MetricFormatting.bytes(snapshot.memory.swapUsedBytes)) / \(MetricFormatting.bytes(snapshot.memory.swapTotalBytes))")
+                        Text("Swap \(MetricFormatting.bytes(snapshot.memory.swapUsedBytes)) / \(MetricFormatting.bytes(snapshot.memory.swapTotalBytes))")
                     }
                 }
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
             }
 
-            sectionCard(title: "网络 · \(snapshot.network.primaryInterface.isEmpty ? "All" : snapshot.network.primaryInterface)") {
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("下行速率")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                        Text("↓ \(MetricFormatting.rate(snapshot.network.rxBytesPerSec))")
-                            .font(.system(size: 12, weight: .semibold))
-                            .monospacedDigit()
-                        Text("累计 \(MetricFormatting.bytes(snapshot.network.rxTotalBytes))")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                    }
-                    Divider().frame(height: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("上行速率")
-                            .font(.system(size: 10))
-                            .foregroundStyle(.secondary)
-                        Text("↑ \(MetricFormatting.rate(snapshot.network.txBytesPerSec))")
-                            .font(.system(size: 12, weight: .semibold))
-                            .monospacedDigit()
-                        Text("累计 \(MetricFormatting.bytes(snapshot.network.txTotalBytes))")
-                            .font(.system(size: 9))
-                            .foregroundStyle(.tertiary)
-                    }
-                    Spacer()
+            PulseSectionCard(
+                title: "网络吞吐",
+                trailing: snapshot.network.primaryInterface.isEmpty ? "All" : snapshot.network.primaryInterface
+            ) {
+                HStack(spacing: 14) {
+                    networkTile(
+                        icon: "arrow.down.circle.fill",
+                        tint: .cyan,
+                        label: "下行",
+                        rate: MetricFormatting.rate(snapshot.network.rxBytesPerSec),
+                        total: MetricFormatting.bytes(snapshot.network.rxTotalBytes)
+                    )
+                    networkTile(
+                        icon: "arrow.up.circle.fill",
+                        tint: .indigo,
+                        label: "上行",
+                        rate: MetricFormatting.rate(snapshot.network.txBytesPerSec),
+                        total: MetricFormatting.bytes(snapshot.network.txTotalBytes)
+                    )
                 }
             }
 
-            sectionCard(title: "磁盘挂载（\(snapshot.disks.count)）") {
+            PulseSectionCard(title: "磁盘挂载", trailing: "\(snapshot.disks.count) 卷") {
                 if snapshot.disks.isEmpty {
                     Text("未检测到物理磁盘挂载")
                         .font(.caption)
@@ -85,16 +111,60 @@ struct OverviewTabView: View {
                 }
             }
 
-            sectionCard(title: "系统信息") {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+            PulseSectionCard(title: "主机信息", trailing: "Agent v\(snapshot.host.agentVersion)") {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
                     infoRow("主机名", snapshot.host.hostname)
                     infoRow("系统", "\(snapshot.host.platform) (\(snapshot.host.arch))")
                     infoRow("内核", snapshot.host.kernel)
-                    infoRow("运行时间", MetricFormatting.uptime(snapshot.host.uptimeSeconds))
-                    infoRow("Agent 版本", "v\(snapshot.host.agentVersion)")
+                    infoRow("持续运行", MetricFormatting.uptime(snapshot.host.uptimeSeconds))
                 }
             }
         }
+    }
+
+    private func perCoreHeatmap(cores: [Double]) -> some View {
+        let shown = Array(cores.prefix(32).enumerated())
+        return HStack(spacing: 3) {
+            ForEach(shown, id: \.offset) { idx, pct in
+                let clamped = min(max(pct, 0), 100)
+                let color = PulseMetrics.thresholdColor(for: clamped)
+                GeometryReader { geo in
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(color.opacity(0.85))
+                            .frame(height: max(3, geo.size.height * clamped / 100))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 2, style: .continuous))
+                }
+                .frame(height: 18)
+                .help("Core \(idx): \(String(format: "%.1f%%", clamped))")
+            }
+        }
+    }
+
+    private func networkTile(icon: String, tint: Color, label: String, rate: String, total: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 18))
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(label)
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(rate)
+                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("累计 \(total)")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(8)
+        .background(tint.opacity(0.08), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(10)), isUniform: true))
     }
 
     private func infoRow(_ key: String, _ value: String) -> some View {
@@ -103,19 +173,8 @@ struct OverviewTabView: View {
                 .font(.system(size: 10))
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .lineLimit(1)
         }
-    }
-
-    private func sectionCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-            content()
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
     }
 }

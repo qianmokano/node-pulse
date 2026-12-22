@@ -3,17 +3,27 @@ import SwiftUI
 
 enum DetailTab: String, CaseIterable, Identifiable {
     case overview = "概览"
-    case gpuThermal = "GPU/功耗"
+    case gpuThermal = "GPU"
     case docker = "Docker"
     case processes = "进程"
 
     var id: String { rawValue }
+
+    var symbolName: String {
+        switch self {
+        case .overview: return "gauge.with.dots.needle.33percent"
+        case .gpuThermal: return "flame"
+        case .docker: return "shippingbox"
+        case .processes: return "list.bullet.rectangle"
+        }
+    }
 }
 
 struct NodeDetailView: View {
     let appState: AppState
     let node: NodeConfig
     let onBack: () -> Void
+    let onEdit: () -> Void
     @State private var selectedTab: DetailTab = .overview
 
     private var state: NodeRuntimeState {
@@ -21,20 +31,7 @@ struct NodeDetailView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            detailHeader
-            Divider()
-            Picker("", selection: $selectedTab) {
-                ForEach(DetailTab.allCases) { tab in
-                    Text(tabLabel(tab)).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-
-            Divider()
-
+        Group {
             if let snapshot = state.snapshot {
                 ScrollView {
                     Group {
@@ -49,126 +46,173 @@ struct NodeDetailView: View {
                             ProcessesTabView(processes: snapshot.topProcesses)
                         }
                     }
-                    .padding(12)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                 }
+                .scrollEdgeEffectStyle(.soft, for: .all)
             } else {
-                VStack(spacing: 10) {
-                    Spacer()
-                    if case .offline(let reason) = state.status {
-                        Image(systemName: "wifi.slash")
-                            .font(.largeTitle)
-                            .foregroundStyle(.red)
-                        Text("节点离线")
-                            .font(.headline)
-                        Text(reason)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                            .padding(.horizontal, 24)
-                    } else {
-                        ProgressView()
-                        Text("正在加载实时遥测快照…")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                detailPlaceholder
             }
-
-            Divider()
-            quickActionsBar
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            floatingTopChrome
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            floatingQuickActionsDock
         }
     }
 
-    private var detailHeader: some View {
-        HStack(spacing: 8) {
-            Button(action: onBack) {
-                HStack(spacing: 3) {
-                    Image(systemName: "chevron.left")
-                    Text("返回")
+    private var floatingTopChrome: some View {
+        VStack(spacing: 9) {
+            HStack(spacing: 8) {
+                Button(action: onBack) {
+                    Label("返回", systemImage: "chevron.left")
+                        .font(.system(size: 11.5, weight: .semibold))
                 }
-                .font(.system(size: 12, weight: .medium))
-            }
-            .buttonStyle(.borderless)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .keyboardShortcut(.escape, modifiers: [])
 
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 5) {
-                    StatusDotView(isOnline: state.status.isOnline, isConnecting: state.status == .connecting)
-                    Text(node.name)
-                        .font(.system(size: 13, weight: .semibold))
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 5) {
+                        StatusDotView(isOnline: state.status.isOnline, isConnecting: state.status == .connecting)
+                        Text(node.name)
+                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .lineLimit(1)
+                    }
+                    Text(node.connection.displayAddress)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                Text(node.connection.displayAddress)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+
+                Spacer()
+
+                if let rtt = state.rttMs, state.status.isOnline {
+                    Text("\(rtt) ms")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .glassEffect(.regular, in: .capsule)
+                }
+
+                Button(action: onEdit) {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .help("编辑节点与 Token")
             }
 
-            Spacer()
-
-            if let rtt = state.rttMs, state.status.isOnline {
-                Text("\(rtt) ms")
-                    .font(.system(size: 10, weight: .medium))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
+            GlassSegmentedControl(
+                options: DetailTab.allCases,
+                selection: $selectedTab,
+                label: tabLabel,
+                icon: \.symbolName
+            )
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
+        .padding(.horizontal, 14)
+        .padding(.top, 11)
+        .padding(.bottom, 8)
     }
 
-    private var quickActionsBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                appState.openSSH(for: node)
-            } label: {
-                Label("SSH (\(appState.settings.terminalApp.rawValue))", systemImage: "terminal")
-                    .font(.system(size: 11, weight: .medium))
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-
-            Button {
-                appState.copyAddress(for: node)
-            } label: {
-                Label("复制地址", systemImage: "doc.on.doc")
-                    .font(.system(size: 11))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-
-            Button {
-                appState.copySSHCommand(for: node)
-            } label: {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 11))
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .help("复制 SSH 命令")
-
-            if let customURL = node.customURL, !customURL.isEmpty {
+    private var floatingQuickActionsDock: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
                 Button {
-                    QuickActionRunner.openURL(customURL)
+                    appState.openSSH(for: node)
                 } label: {
-                    Image(systemName: "safari")
-                        .font(.system(size: 11))
+                    Label("SSH · \(appState.settings.terminalApp.rawValue)", systemImage: "terminal")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("打开自定义链接：\(customURL)")
-            }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.regular)
 
-            Spacer()
+                Button {
+                    appState.copyAddress(for: node)
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .help("复制地址（\(node.connection.copyableAddress)）")
+
+                Button {
+                    appState.copySSHCommand(for: node)
+                } label: {
+                    Image(systemName: "chevron.left.forwardslash.chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .help("复制完整 SSH 命令")
+
+                if let customURL = node.customURL, !customURL.isEmpty {
+                    Button {
+                        QuickActionRunner.openURL(customURL)
+                    } label: {
+                        Image(systemName: "safari")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .frame(width: 26, height: 24)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .help("打开自定义链接：\(customURL)")
+                }
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+    }
+
+    @ViewBuilder
+    private var detailPlaceholder: some View {
+        if case .offline(let reason) = state.status {
+            ContentUnavailableView {
+                Label("节点离线", systemImage: "wifi.slash")
+            } description: {
+                Text(reason)
+            } actions: {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("配置节点 / Token", action: onEdit)
+                            .buttonStyle(.glassProminent)
+                            .buttonBorderShape(.capsule)
+                        Button("重试") {
+                            appState.refreshAllNow()
+                        }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("正在加载实时遥测快照…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 
     private func tabLabel(_ tab: DetailTab) -> String {
         if tab == .docker, let docker = state.snapshot?.docker, docker.available {
-            return "Docker (\(docker.runningCount))"
+            return "Docker \(docker.runningCount)"
         }
         return tab.rawValue
     }
