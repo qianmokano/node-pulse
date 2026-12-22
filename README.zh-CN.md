@@ -20,10 +20,10 @@
 
 | 组件 | 要求 |
 |---|---|
-| 应用 | macOS 27 或更高版本；构建需要 Xcode 27 或对应的命令行工具 |
+| 应用 | Apple Silicon 上的 macOS 27 或更高版本；只有自行构建时才需要 Xcode 27 或对应的命令行工具 |
 | Agent | 使用 systemd 的 Linux，或 Apple Silicon 上的 macOS；构建需要 Rust 稳定版 |
 
-目前没有预编译的下载，两部分都需要从源码构建。
+应用提供已签名并经过 Apple 公证的下载，agent 需要从源码构建。
 
 ## 安装
 
@@ -56,13 +56,19 @@ sudo ./deploy/systemd/install-linux.sh target/release/pulse-agent
 
 ### 2. 在你的 Mac 上安装应用
 
+1. 从[最新版本](https://github.com/qianmokano/node-pulse/releases/latest)下载 `NodePulse-<版本号>.zip` 并解压。
+2. 把 `NodePulse.app` 移到“应用程序”文件夹后打开。它显示在菜单栏，不会出现在程序坞。
+3. 从菜单栏面板打开设置，用地址和 Token 添加节点。
+
+也可以自行构建：
+
 ```sh
 cd node-pulse/macos
 ./scripts/package-app.sh
 open dist/NodePulse.app
 ```
 
-然后从菜单栏面板打开设置，用地址和 Token 添加节点。应用使用临时签名，每次重新构建后，macOS 可能会再次询问钥匙串权限。
+自行构建的应用使用临时签名，每次重新构建后，macOS 可能会再次询问钥匙串权限。
 
 ## 配置
 

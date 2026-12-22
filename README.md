@@ -24,10 +24,10 @@ The app interface is currently in Simplified Chinese only.
 
 | Component | Requirement |
 |---|---|
-| App | macOS 27 or later; Xcode 27 or its command line tools to build |
+| App | macOS 27 or later on Apple Silicon; Xcode 27 or its command line tools only to build it yourself |
 | Agent | Linux with systemd, or macOS on Apple Silicon; stable Rust to build |
 
-There are no prebuilt downloads yet, so both parts are built from source.
+The app is available as a signed and notarized download. The agent is built from source.
 
 ## Install
 
@@ -63,14 +63,21 @@ you do not need container metrics.
 
 ### 2. App, on your Mac
 
+1. Download `NodePulse-<version>.zip` from the
+   [latest release](https://github.com/qianmokano/node-pulse/releases/latest) and unzip it.
+2. Move `NodePulse.app` to your Applications folder and open it. It appears in the menu bar, not in the
+   Dock.
+3. Open Settings from the menu bar panel and add a node with its address and token.
+
+To build the app yourself instead:
+
 ```sh
 cd node-pulse/macos
 ./scripts/package-app.sh
 open dist/NodePulse.app
 ```
 
-Then open Settings from the menu bar panel and add a node with its address and token. The app is
-signed ad hoc, so macOS may ask for Keychain access again after each rebuild.
+A self-built app is signed ad hoc, so macOS may ask for Keychain access again after each rebuild.
 
 ## Configuration
 
