@@ -52,7 +52,8 @@ impl TelemetryScheduler {
                             if let Ok(mut guard) = history.write() {
                                 guard.push(point);
                             }
-                            let _ = latest_tx.send(snap);
+                            // `send` drops the value when nobody subscribes; readers poll `latest`.
+                            latest_tx.send_replace(snap);
                         }
                     }
                 }
@@ -120,5 +121,33 @@ impl TelemetryScheduler {
 
     pub fn shutdown(&self) {
         self.shutdown.notify_waiters();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn latest_snapshot_keeps_advancing_without_subscribers() {
+        let scheduler = TelemetryScheduler::start(
+            Duration::from_millis(50),
+            Duration::from_secs(60),
+            10,
+            1,
+            None,
+        )
+        .await;
+        let initial = scheduler.latest();
+
+        let advanced = tokio::time::timeout(Duration::from_secs(10), async {
+            while Arc::ptr_eq(&initial, &scheduler.latest()) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await;
+        scheduler.shutdown();
+
+        assert!(advanced.is_ok(), "latest() is stuck on the first snapshot");
     }
 }
