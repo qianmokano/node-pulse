@@ -1,0 +1,185 @@
+import Foundation
+
+public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
+    case tailscale(host: String, port: Int)
+    case direct(baseURL: String, allowInsecureTLS: Bool)
+    case sshTunnel(sshHost: String, remotePort: Int)
+
+    public var badgeLabel: String {
+        switch self {
+        case .tailscale: return "TS"
+        case .direct: return "LAN"
+        case .sshTunnel: return "SSH"
+        }
+    }
+
+    public var displayAddress: String {
+        switch self {
+        case .tailscale(let host, let port):
+            return port == 9199 ? host : "\(host):\(port)"
+        case .direct(let baseURL, _):
+            return baseURL
+        case .sshTunnel(let sshHost, let remotePort):
+            return "ssh://\(sshHost) → :\(remotePort)"
+        }
+    }
+
+    public var copyableAddress: String {
+        switch self {
+        case .tailscale(let host, _):
+            return host
+        case .direct(let baseURL, _):
+            return URL(string: baseURL)?.host ?? baseURL
+        case .sshTunnel(let sshHost, _):
+            return sshHost
+        }
+    }
+
+    public func resolvedDirectBaseURL() -> URL? {
+        switch self {
+        case .tailscale(let host, let port):
+            let clean = host.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return nil }
+            if clean.contains(":") && !clean.hasPrefix("[") {
+                return URL(string: "http://[\(clean)]:\(port)")
+            }
+            return URL(string: "http://\(clean):\(port)")
+        case .direct(let baseURL, _):
+            let clean = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if clean.hasPrefix("http://") || clean.hasPrefix("https://") {
+                return URL(string: clean)
+            }
+            return URL(string: "http://\(clean)")
+        case .sshTunnel:
+            return nil
+        }
+    }
+
+    public var allowsInsecureTLS: Bool {
+        if case .direct(_, let allow) = self {
+            return allow
+        }
+        return false
+    }
+}
+
+public enum TerminalApp: String, Codable, Sendable, CaseIterable, Identifiable {
+    case iTerm2 = "iTerm2"
+    case terminal = "Terminal"
+    case ghostty = "Ghostty"
+    case warp = "Warp"
+    case wezterm = "WezTerm"
+
+    public var id: String { rawValue }
+}
+
+public enum MenuBarDisplayMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case minimal = "minimal"
+    case pinnedSummary = "pinnedSummary"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .minimal: return "极简图标 + 状态点"
+        case .pinnedSummary: return "置顶单机实时摘要"
+        }
+    }
+}
+
+public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
+    public let id: UUID
+    public var name: String
+    public var connection: ConnectionMode
+    public var sshTarget: String
+    public var customURL: String?
+    public var isPinnedInMenuBar: Bool
+    public var isEnabled: Bool
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        connection: ConnectionMode,
+        sshTarget: String = "",
+        customURL: String? = nil,
+        isPinnedInMenuBar: Bool = false,
+        isEnabled: Bool = true
+    ) {
+        self.id = id
+        self.name = name
+        self.connection = connection
+        self.sshTarget = sshTarget
+        self.customURL = customURL
+        self.isPinnedInMenuBar = isPinnedInMenuBar
+        self.isEnabled = isEnabled
+    }
+
+    public var effectiveSSHTarget: String {
+        let trimmed = sshTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        return connection.copyableAddress
+    }
+}
+
+public struct AppSettings: Codable, Sendable, Equatable {
+    public var terminalApp: TerminalApp
+    public var menuBarDisplayMode: MenuBarDisplayMode
+    public var backgroundPollSeconds: Double
+    public var pinnedPollSeconds: Double
+    public var activeStreamSeconds: Int
+    public var alertsEnabled: Bool
+    public var cpuAlertThreshold: Double
+    public var diskAlertThreshold: Double
+    public var launchAtLogin: Bool
+
+    public init(
+        terminalApp: TerminalApp = .iTerm2,
+        menuBarDisplayMode: MenuBarDisplayMode = .minimal,
+        backgroundPollSeconds: Double = 20,
+        pinnedPollSeconds: Double = 5,
+        activeStreamSeconds: Int = 2,
+        alertsEnabled: Bool = true,
+        cpuAlertThreshold: Double = 90,
+        diskAlertThreshold: Double = 90,
+        launchAtLogin: Bool = false
+    ) {
+        self.terminalApp = terminalApp
+        self.menuBarDisplayMode = menuBarDisplayMode
+        self.backgroundPollSeconds = backgroundPollSeconds
+        self.pinnedPollSeconds = pinnedPollSeconds
+        self.activeStreamSeconds = activeStreamSeconds
+        self.alertsEnabled = alertsEnabled
+        self.cpuAlertThreshold = cpuAlertThreshold
+        self.diskAlertThreshold = diskAlertThreshold
+        self.launchAtLogin = launchAtLogin
+    }
+}
+
+public enum NodeConnectionStatus: Sendable, Equatable {
+    case idle
+    case connecting
+    case online
+    case offline(String)
+
+    public var isOnline: Bool {
+        if case .online = self { return true }
+        return false
+    }
+}
+
+public struct NodeRuntimeState: Sendable, Equatable {
+    public var status: NodeConnectionStatus = .idle
+    public var rttMs: Int?
+    public var snapshot: TelemetrySnapshot?
+    public var summary: SummaryResponse?
+    public var history: [HistoryPoint] = []
+    public var lastUpdated: Date?
+
+    public init() {}
+
+    public var effectiveSummary: SummaryResponse? {
+        snapshot?.toSummary() ?? summary
+    }
+}

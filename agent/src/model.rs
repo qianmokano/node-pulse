@@ -1,0 +1,287 @@
+use serde::{Deserialize, Serialize};
+
+pub const SCHEMA_VERSION: u32 = 1;
+pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthResponse {
+    pub status: String,
+    pub schema_version: u32,
+    pub agent_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TelemetrySnapshot {
+    pub schema_version: u32,
+    pub timestamp: String,
+    pub host: HostInfo,
+    pub cpu: CpuMetrics,
+    pub memory: MemoryMetrics,
+    pub disks: Vec<DiskMetrics>,
+    pub network: NetworkMetrics,
+    pub gpu: GpuMetrics,
+    pub thermal: ThermalMetrics,
+    pub docker: DockerMetrics,
+    pub top_processes: Vec<ProcessMetrics>,
+}
+
+impl TelemetrySnapshot {
+    pub fn to_summary(&self) -> SummaryResponse {
+        let gpu_percent = self
+            .gpu
+            .devices
+            .iter()
+            .filter_map(|d| d.utilization_percent)
+            .reduce(f64::max);
+
+        let max_disk_percent = self
+            .disks
+            .iter()
+            .map(|d| d.used_percent)
+            .fold(0.0_f64, f64::max);
+
+        SummaryResponse {
+            schema_version: self.schema_version,
+            timestamp: self.timestamp.clone(),
+            hostname: self.host.hostname.clone(),
+            os: self.host.os.clone(),
+            arch: self.host.arch.clone(),
+            cpu_percent: self.cpu.usage_percent,
+            memory_percent: self.memory.used_percent,
+            gpu_percent,
+            max_disk_percent,
+            load1: self.cpu.load1,
+            rx_bytes_per_sec: self.network.rx_bytes_per_sec,
+            tx_bytes_per_sec: self.network.tx_bytes_per_sec,
+            cpu_temp_c: self.thermal.cpu_temp_c,
+            soc_power_watts: self.thermal.soc_power_watts,
+            docker_running: self.docker.running_count,
+            docker_total: self.docker.running_count + self.docker.stopped_count,
+            docker_unhealthy: self.docker.unhealthy_count,
+            uptime_seconds: self.host.uptime_seconds,
+        }
+    }
+
+    pub fn to_history_point(&self) -> HistoryPoint {
+        let gpu_percent = self
+            .gpu
+            .devices
+            .iter()
+            .filter_map(|d| d.utilization_percent)
+            .reduce(f64::max);
+
+        HistoryPoint {
+            timestamp: self.timestamp.clone(),
+            cpu_percent: self.cpu.usage_percent,
+            memory_percent: self.memory.used_percent,
+            gpu_percent,
+            rx_bytes_per_sec: self.network.rx_bytes_per_sec,
+            tx_bytes_per_sec: self.network.tx_bytes_per_sec,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryResponse {
+    pub schema_version: u32,
+    pub timestamp: String,
+    pub hostname: String,
+    pub os: String,
+    pub arch: String,
+    pub cpu_percent: f64,
+    pub memory_percent: f64,
+    pub gpu_percent: Option<f64>,
+    pub max_disk_percent: f64,
+    pub load1: f64,
+    pub rx_bytes_per_sec: u64,
+    pub tx_bytes_per_sec: u64,
+    pub cpu_temp_c: Option<f64>,
+    pub soc_power_watts: Option<f64>,
+    pub docker_running: u32,
+    pub docker_total: u32,
+    pub docker_unhealthy: u32,
+    pub uptime_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPoint {
+    pub timestamp: String,
+    pub cpu_percent: f64,
+    pub memory_percent: f64,
+    pub gpu_percent: Option<f64>,
+    pub rx_bytes_per_sec: u64,
+    pub tx_bytes_per_sec: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BootstrapEvent {
+    pub snapshot: TelemetrySnapshot,
+    pub history: Vec<HistoryPoint>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HostInfo {
+    pub hostname: String,
+    pub os: String,
+    pub arch: String,
+    pub platform: String,
+    pub kernel: String,
+    pub cpu_model: String,
+    pub cpu_cores_logical: u32,
+    pub uptime_seconds: u64,
+    pub agent_version: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CpuMetrics {
+    pub usage_percent: f64,
+    pub per_core_percent: Vec<f64>,
+    pub load1: f64,
+    pub load5: f64,
+    pub load15: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryMetrics {
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub available_bytes: u64,
+    pub used_percent: f64,
+    pub swap_total_bytes: u64,
+    pub swap_used_bytes: u64,
+    pub pressure: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskMetrics {
+    pub mount_point: String,
+    pub device: String,
+    pub fs_type: String,
+    pub total_bytes: u64,
+    pub used_bytes: u64,
+    pub used_percent: f64,
+    pub read_bytes_per_sec: u64,
+    pub write_bytes_per_sec: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkMetrics {
+    pub rx_bytes_per_sec: u64,
+    pub tx_bytes_per_sec: u64,
+    pub rx_total_bytes: u64,
+    pub tx_total_bytes: u64,
+    pub primary_interface: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuMetrics {
+    pub available: bool,
+    pub vendor: Option<String>,
+    pub devices: Vec<GpuDevice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuDevice {
+    pub index: u32,
+    pub name: String,
+    pub utilization_percent: Option<f64>,
+    pub memory_used_bytes: Option<u64>,
+    pub memory_total_bytes: Option<u64>,
+    pub temperature_c: Option<f64>,
+    pub power_watts: Option<f64>,
+    pub power_limit_watts: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermalMetrics {
+    pub cpu_temp_c: Option<f64>,
+    pub soc_power_watts: Option<f64>,
+    pub cpu_power_watts: Option<f64>,
+    pub gpu_power_watts: Option<f64>,
+    pub ane_power_watts: Option<f64>,
+    pub sensors: Vec<ThermalSensor>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ThermalSensor {
+    pub name: String,
+    pub temp_c: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerMetrics {
+    pub available: bool,
+    pub socket: Option<String>,
+    pub running_count: u32,
+    pub stopped_count: u32,
+    pub unhealthy_count: u32,
+    pub containers: Vec<DockerContainer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockerContainer {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    pub state: String,
+    pub health: Option<String>,
+    pub status_text: String,
+    pub cpu_percent: Option<f64>,
+    pub memory_used_bytes: Option<u64>,
+    pub memory_limit_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessMetrics {
+    pub pid: u32,
+    pub name: String,
+    pub user: String,
+    pub cpu_percent: f64,
+    pub memory_bytes: u64,
+    pub command: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn golden_fixtures_roundtrip_and_summary_match() {
+        let macos_raw = include_str!("../../protocol/fixtures/snapshot-macos.json");
+        let macos: TelemetrySnapshot =
+            serde_json::from_str(macos_raw).expect("valid macos fixture");
+        assert_eq!(macos.schema_version, 1);
+        assert_eq!(macos.host.hostname, "mac-mini");
+        assert_eq!(macos.gpu.vendor.as_deref(), Some("apple"));
+        assert_eq!(macos.docker.running_count, 2);
+
+        let expected_summary_raw = include_str!("../../protocol/fixtures/summary.json");
+        let expected_summary: SummaryResponse =
+            serde_json::from_str(expected_summary_raw).expect("valid summary fixture");
+        assert_eq!(macos.to_summary(), expected_summary);
+
+        let linux_raw = include_str!("../../protocol/fixtures/snapshot-linux-nvidia.json");
+        let linux: TelemetrySnapshot =
+            serde_json::from_str(linux_raw).expect("valid linux fixture");
+        assert_eq!(linux.gpu.vendor.as_deref(), Some("nvidia"));
+        assert_eq!(linux.gpu.devices.len(), 1);
+        assert_eq!(linux.gpu.devices[0].power_watts, Some(245.5));
+    }
+}

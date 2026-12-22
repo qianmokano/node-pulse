@@ -1,0 +1,201 @@
+import AppKit
+import Foundation
+
+public enum QuickActionError: Error, LocalizedError, Sendable {
+    case invalidSSHTarget(String)
+    case terminalLaunchFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidSSHTarget(let target):
+            return "SSH 目标格式不合法：\(target)"
+        case .terminalLaunchFailed(let msg):
+            return "启动终端失败：\(msg)"
+        }
+    }
+}
+
+public enum QuickActionRunner {
+    /// Validates that an SSH target string only contains safe host/user/port flags (no shell metacharacters).
+    public static func isSafeSSHTarget(_ target: String) -> Bool {
+        let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 256 else { return false }
+        let forbidden = CharacterSet(charactersIn: ";|&`$><(){}[]\\!\"'\n\r\t")
+        if trimmed.rangeOfCharacter(from: forbidden) != nil {
+            return false
+        }
+        let tokens = trimmed.split(separator: " ").map(String.init)
+        guard !tokens.isEmpty else { return false }
+        var idx = 0
+        while idx < tokens.count {
+            let tok = tokens[idx]
+            if tok == "-p" {
+                guard idx + 1 < tokens.count, let port = Int(tokens[idx + 1]), (1...65535).contains(port) else {
+                    return false
+                }
+                idx += 2
+            } else if tok.hasPrefix("-") {
+                return false
+            } else {
+                idx += 1
+            }
+        }
+        return true
+    }
+
+    /// Parses a validated SSH target into argv tokens suitable for `Process` execution.
+    public static func parseSSHArguments(_ target: String) -> [String] {
+        target
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: " ")
+            .map(String.init)
+    }
+
+    /// Builds a safely POSIX-quoted `ssh ...` command string for terminal invocation or clipboard copy.
+    public static func buildSSHCommand(target: String) throws -> String {
+        guard isSafeSSHTarget(target) else {
+            throw QuickActionError.invalidSSHTarget(target)
+        }
+        let args = parseSSHArguments(target).map(shellQuote)
+        return "ssh " + args.joined(separator: " ")
+    }
+
+    public static func shellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    public static func escapeForAppleScript(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+    }
+
+    /// Generates AppleScript for iTerm2 (default) to open a new tab (or window) and run the SSH command.
+    public static func iTerm2AppleScript(command: String) -> String {
+        let escaped = escapeForAppleScript(command)
+        return """
+        tell application "iTerm2"
+            activate
+            if (count of windows) is 0 then
+                create window with default profile command "\(escaped)"
+            else
+                tell current window
+                    create tab with default profile command "\(escaped)"
+                end tell
+            end if
+        end tell
+        """
+    }
+
+    public static func terminalAppAppleScript(command: String) -> String {
+        let escaped = escapeForAppleScript(command)
+        return """
+        tell application "Terminal"
+            activate
+            do script "\(escaped)"
+        end tell
+        """
+    }
+
+    public static func openSSH(target: String, terminal: TerminalApp) throws {
+        let command = try buildSSHCommand(target: target)
+
+        switch terminal {
+        case .iTerm2:
+            if isAppInstalled(bundleIdentifiers: ["com.googlecode.iterm2"]) {
+                try runAppleScript(iTerm2AppleScript(command: command))
+            } else {
+                // Graceful fallback to Terminal.app if iTerm2 is not installed
+                try runAppleScript(terminalAppAppleScript(command: command))
+            }
+        case .terminal:
+            try runAppleScript(terminalAppAppleScript(command: command))
+        case .ghostty:
+            try launchProcess(
+                executable: "/usr/bin/open",
+                arguments: ["-na", "Ghostty", "--args", "-e", "/bin/zsh", "-lc", command]
+            )
+        case .warp:
+            copyToClipboard(command)
+            try launchProcess(executable: "/usr/bin/open", arguments: ["-a", "Warp"])
+        case .wezterm:
+            try launchProcess(
+                executable: "/usr/bin/open",
+                arguments: ["-na", "WezTerm", "--args", "start", "--", "/bin/zsh", "-lc", command]
+            )
+        }
+    }
+
+    public static func copyToClipboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    public static func openURL(_ urlString: String) {
+        guard let url = URL(string: urlString),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    public static func generateSecureToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes)
+            .base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    public static func buildAgentInstallCommand(
+        os: String,
+        token: String,
+        listen: String = "auto-tailscale",
+        port: Int = 9199
+    ) -> String {
+        let safeToken = shellQuote(token)
+        let safeListen = shellQuote(listen)
+        if os.lowercased().contains("mac") || os.lowercased().contains("darwin") {
+            return """
+            # macOS (Apple Silicon / LaunchAgent, 无需 sudo)
+            PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-macos.sh ./pulse-agent
+            """
+        }
+        return """
+        # Linux (systemd)
+        sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-linux.sh ./pulse-agent
+        """
+    }
+
+    private static func isAppInstalled(bundleIdentifiers: [String]) -> Bool {
+        bundleIdentifiers.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+    }
+
+    private static func runAppleScript(_ source: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", source]
+        let stderr = Pipe()
+        process.standardError = stderr
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            let msg = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? "osascript error"
+            throw QuickActionError.terminalLaunchFailed(msg)
+        }
+    }
+
+    private static func launchProcess(executable: String, arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        do {
+            try process.run()
+        } catch {
+            throw QuickActionError.terminalLaunchFailed(error.localizedDescription)
+        }
+    }
+}

@@ -1,0 +1,184 @@
+import Foundation
+
+public enum NodeClientError: Error, LocalizedError, Sendable {
+    case invalidEndpoint
+    case missingToken
+    case unauthorized
+    case httpStatus(Int)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidEndpoint: return "节点地址无效"
+        case .missingToken: return "未配置访问 Token"
+        case .unauthorized: return "Token 验证失败（401）"
+        case .httpStatus(let code): return "HTTP \(code)"
+        }
+    }
+}
+
+public enum NodeStreamMessage: Sendable {
+    case bootstrap(BootstrapEvent, rttMs: Int)
+    case snapshot(TelemetrySnapshot)
+}
+
+private final class InsecureTLSDelegate: NSObject, URLSessionDelegate, Sendable {
+    func urlSession(
+        _ session: URLSession,
+        didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            return (.useCredential, URLCredential(trust: trust))
+        }
+        return (.performDefaultHandling, nil)
+    }
+}
+
+public actor NodeStreamClient {
+    private let standardSession: URLSession
+    private let insecureSession: URLSession
+    private let insecureDelegate = InsecureTLSDelegate()
+    private let tunnelManager: SSHTunnelManager
+
+    public init(tunnelManager: SSHTunnelManager = SSHTunnelManager()) {
+        self.tunnelManager = tunnelManager
+
+        let stdCfg = URLSessionConfiguration.ephemeral
+        stdCfg.timeoutIntervalForRequest = 8
+        stdCfg.timeoutIntervalForResource = 0
+        self.standardSession = URLSession(configuration: stdCfg)
+
+        let insCfg = URLSessionConfiguration.ephemeral
+        insCfg.timeoutIntervalForRequest = 8
+        insCfg.timeoutIntervalForResource = 0
+        self.insecureSession = URLSession(configuration: insCfg, delegate: insecureDelegate, delegateQueue: nil)
+    }
+
+    public func stopAllTunnels() async {
+        await tunnelManager.stopAll()
+    }
+
+    public func stopTunnel(for nodeID: UUID) async {
+        await tunnelManager.stopTunnel(nodeID: nodeID)
+    }
+
+    private func resolveBaseURL(for node: NodeConfig) async throws -> URL {
+        switch node.connection {
+        case .sshTunnel(let sshHost, let remotePort):
+            return try await tunnelManager.ensureTunnel(
+                nodeID: node.id,
+                sshHost: sshHost,
+                remotePort: remotePort
+            )
+        default:
+            guard let url = node.connection.resolvedDirectBaseURL() else {
+                throw NodeClientError.invalidEndpoint
+            }
+            return url
+        }
+    }
+
+    private func session(for node: NodeConfig) -> URLSession {
+        node.connection.allowsInsecureTLS ? insecureSession : standardSession
+    }
+
+    public func fetchSummary(node: NodeConfig, token: String) async throws -> (SummaryResponse, Int) {
+        guard !token.isEmpty else { throw NodeClientError.missingToken }
+        let base = try await resolveBaseURL(for: node)
+        let url = base.appendingPathComponent("v1/summary")
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let start = ContinuousClock.now
+        let (data, response) = try await session(for: node).data(for: req)
+        let elapsed = ContinuousClock.now - start
+        let rttMs = max(1, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+
+        try validateHTTPResponse(response)
+        let summary = try JSONDecoder().decode(SummaryResponse.self, from: data)
+        return (summary, rttMs)
+    }
+
+    public func fetchSnapshot(node: NodeConfig, token: String) async throws -> (TelemetrySnapshot, Int) {
+        guard !token.isEmpty else { throw NodeClientError.missingToken }
+        let base = try await resolveBaseURL(for: node)
+        let url = base.appendingPathComponent("v1/snapshot")
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let start = ContinuousClock.now
+        let (data, response) = try await session(for: node).data(for: req)
+        let elapsed = ContinuousClock.now - start
+        let rttMs = max(1, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+
+        try validateHTTPResponse(response)
+        let snapshot = try JSONDecoder().decode(TelemetrySnapshot.self, from: data)
+        return (snapshot, rttMs)
+    }
+
+    public func stream(
+        node: NodeConfig,
+        token: String,
+        intervalSeconds: Int,
+        onMessage: @Sendable (NodeStreamMessage) async -> Void
+    ) async throws {
+        guard !token.isEmpty else { throw NodeClientError.missingToken }
+        let base = try await resolveBaseURL(for: node)
+        var components = URLComponents(url: base.appendingPathComponent("v1/stream"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "interval", value: "\(max(1, intervalSeconds))s"),
+            URLQueryItem(name: "history_points", value: "90")
+        ]
+        guard let url = components?.url else {
+            throw NodeClientError.invalidEndpoint
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        req.timeoutInterval = 30
+
+        let start = ContinuousClock.now
+        let (bytes, response) = try await session(for: node).bytes(for: req)
+        let elapsed = ContinuousClock.now - start
+        let rttMs = max(1, Int(elapsed.components.seconds * 1000) + Int(elapsed.components.attoseconds / 1_000_000_000_000_000))
+        try validateHTTPResponse(response)
+
+        var parser = SSEParser()
+        let decoder = JSONDecoder()
+
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            if let event = parser.feed(line: line) {
+                let payload = Data(event.data.utf8)
+                switch event.event {
+                case "bootstrap":
+                    if let boot = try? decoder.decode(BootstrapEvent.self, from: payload) {
+                        await onMessage(.bootstrap(boot, rttMs: rttMs))
+                    }
+                case "snapshot":
+                    if let snap = try? decoder.decode(TelemetrySnapshot.self, from: payload) {
+                        await onMessage(.snapshot(snap))
+                    }
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    private func validateHTTPResponse(_ response: URLResponse) throws {
+        guard let http = response as? HTTPURLResponse else { return }
+        if http.statusCode == 401 {
+            throw NodeClientError.unauthorized
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw NodeClientError.httpStatus(http.statusCode)
+        }
+    }
+}

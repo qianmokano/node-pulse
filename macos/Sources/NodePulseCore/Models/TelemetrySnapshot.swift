@@ -1,0 +1,318 @@
+import Foundation
+
+public struct HealthResponse: Codable, Sendable, Equatable {
+    public let status: String
+    public let schemaVersion: Int
+    public let agentVersion: String
+
+    public init(status: String, schemaVersion: Int, agentVersion: String) {
+        self.status = status
+        self.schemaVersion = schemaVersion
+        self.agentVersion = agentVersion
+    }
+}
+
+public struct TelemetrySnapshot: Codable, Sendable, Equatable {
+    public let schemaVersion: Int
+    public let timestamp: String
+    public let host: HostInfo
+    public let cpu: CpuMetrics
+    public let memory: MemoryMetrics
+    public let disks: [DiskMetrics]
+    public let network: NetworkMetrics
+    public let gpu: GpuMetrics
+    public let thermal: ThermalMetrics
+    public let docker: DockerMetrics
+    public let topProcesses: [ProcessMetrics]
+
+    public var maxDiskPercent: Double {
+        disks.map(\.usedPercent).max() ?? 0
+    }
+
+    public var primaryGpuPercent: Double? {
+        gpu.devices.compactMap(\.utilizationPercent).max()
+    }
+
+    public func toSummary() -> SummaryResponse {
+        SummaryResponse(
+            schemaVersion: schemaVersion,
+            timestamp: timestamp,
+            hostname: host.hostname,
+            os: host.os,
+            arch: host.arch,
+            cpuPercent: cpu.usagePercent,
+            memoryPercent: memory.usedPercent,
+            gpuPercent: primaryGpuPercent,
+            maxDiskPercent: maxDiskPercent,
+            load1: cpu.load1,
+            rxBytesPerSec: network.rxBytesPerSec,
+            txBytesPerSec: network.txBytesPerSec,
+            cpuTempC: thermal.cpuTempC,
+            socPowerWatts: thermal.socPowerWatts,
+            dockerRunning: docker.runningCount,
+            dockerTotal: docker.runningCount + docker.stoppedCount,
+            dockerUnhealthy: docker.unhealthyCount,
+            uptimeSeconds: host.uptimeSeconds
+        )
+    }
+
+    public func toHistoryPoint() -> HistoryPoint {
+        HistoryPoint(
+            timestamp: timestamp,
+            cpuPercent: cpu.usagePercent,
+            memoryPercent: memory.usedPercent,
+            gpuPercent: primaryGpuPercent,
+            rxBytesPerSec: network.rxBytesPerSec,
+            txBytesPerSec: network.txBytesPerSec
+        )
+    }
+}
+
+public struct SummaryResponse: Codable, Sendable, Equatable {
+    public let schemaVersion: Int
+    public let timestamp: String
+    public let hostname: String
+    public let os: String
+    public let arch: String
+    public let cpuPercent: Double
+    public let memoryPercent: Double
+    public let gpuPercent: Double?
+    public let maxDiskPercent: Double
+    public let load1: Double
+    public let rxBytesPerSec: UInt64
+    public let txBytesPerSec: UInt64
+    public let cpuTempC: Double?
+    public let socPowerWatts: Double?
+    public let dockerRunning: Int
+    public let dockerTotal: Int
+    public let dockerUnhealthy: Int
+    public let uptimeSeconds: UInt64
+
+    public init(
+        schemaVersion: Int,
+        timestamp: String,
+        hostname: String,
+        os: String,
+        arch: String,
+        cpuPercent: Double,
+        memoryPercent: Double,
+        gpuPercent: Double?,
+        maxDiskPercent: Double,
+        load1: Double,
+        rxBytesPerSec: UInt64,
+        txBytesPerSec: UInt64,
+        cpuTempC: Double?,
+        socPowerWatts: Double?,
+        dockerRunning: Int,
+        dockerTotal: Int,
+        dockerUnhealthy: Int,
+        uptimeSeconds: UInt64
+    ) {
+        self.schemaVersion = schemaVersion
+        self.timestamp = timestamp
+        self.hostname = hostname
+        self.os = os
+        self.arch = arch
+        self.cpuPercent = cpuPercent
+        self.memoryPercent = memoryPercent
+        self.gpuPercent = gpuPercent
+        self.maxDiskPercent = maxDiskPercent
+        self.load1 = load1
+        self.rxBytesPerSec = rxBytesPerSec
+        self.txBytesPerSec = txBytesPerSec
+        self.cpuTempC = cpuTempC
+        self.socPowerWatts = socPowerWatts
+        self.dockerRunning = dockerRunning
+        self.dockerTotal = dockerTotal
+        self.dockerUnhealthy = dockerUnhealthy
+        self.uptimeSeconds = uptimeSeconds
+    }
+}
+
+public struct HistoryPoint: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { timestamp }
+    public let timestamp: String
+    public let cpuPercent: Double
+    public let memoryPercent: Double
+    public let gpuPercent: Double?
+    public let rxBytesPerSec: UInt64
+    public let txBytesPerSec: UInt64
+
+    public init(
+        timestamp: String,
+        cpuPercent: Double,
+        memoryPercent: Double,
+        gpuPercent: Double?,
+        rxBytesPerSec: UInt64,
+        txBytesPerSec: UInt64
+    ) {
+        self.timestamp = timestamp
+        self.cpuPercent = cpuPercent
+        self.memoryPercent = memoryPercent
+        self.gpuPercent = gpuPercent
+        self.rxBytesPerSec = rxBytesPerSec
+        self.txBytesPerSec = txBytesPerSec
+    }
+}
+
+public struct BootstrapEvent: Codable, Sendable, Equatable {
+    public let snapshot: TelemetrySnapshot
+    public let history: [HistoryPoint]
+}
+
+public struct HostInfo: Codable, Sendable, Equatable {
+    public let hostname: String
+    public let os: String
+    public let arch: String
+    public let platform: String
+    public let kernel: String
+    public let cpuModel: String
+    public let cpuCoresLogical: Int
+    public let uptimeSeconds: UInt64
+    public let agentVersion: String
+}
+
+public struct CpuMetrics: Codable, Sendable, Equatable {
+    public let usagePercent: Double
+    public let perCorePercent: [Double]
+    public let load1: Double
+    public let load5: Double
+    public let load15: Double
+}
+
+public struct MemoryMetrics: Codable, Sendable, Equatable {
+    public let totalBytes: UInt64
+    public let usedBytes: UInt64
+    public let availableBytes: UInt64
+    public let usedPercent: Double
+    public let swapTotalBytes: UInt64
+    public let swapUsedBytes: UInt64
+    public let pressure: String
+}
+
+public struct DiskMetrics: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { mountPoint }
+    public let mountPoint: String
+    public let device: String
+    public let fsType: String
+    public let totalBytes: UInt64
+    public let usedBytes: UInt64
+    public let usedPercent: Double
+    public let readBytesPerSec: UInt64
+    public let writeBytesPerSec: UInt64
+}
+
+public struct NetworkMetrics: Codable, Sendable, Equatable {
+    public let rxBytesPerSec: UInt64
+    public let txBytesPerSec: UInt64
+    public let rxTotalBytes: UInt64
+    public let txTotalBytes: UInt64
+    public let primaryInterface: String
+}
+
+public struct GpuMetrics: Codable, Sendable, Equatable {
+    public let available: Bool
+    public let vendor: String?
+    public let devices: [GpuDevice]
+}
+
+public struct GpuDevice: Codable, Sendable, Equatable, Identifiable {
+    public var id: Int { index }
+    public let index: Int
+    public let name: String
+    public let utilizationPercent: Double?
+    public let memoryUsedBytes: UInt64?
+    public let memoryTotalBytes: UInt64?
+    public let temperatureC: Double?
+    public let powerWatts: Double?
+    public let powerLimitWatts: Double?
+}
+
+public struct ThermalMetrics: Codable, Sendable, Equatable {
+    public let cpuTempC: Double?
+    public let socPowerWatts: Double?
+    public let cpuPowerWatts: Double?
+    public let gpuPowerWatts: Double?
+    public let anePowerWatts: Double?
+    public let sensors: [ThermalSensor]
+}
+
+public struct ThermalSensor: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public let tempC: Double
+}
+
+public struct DockerMetrics: Codable, Sendable, Equatable {
+    public let available: Bool
+    public let socket: String?
+    public let runningCount: Int
+    public let stoppedCount: Int
+    public let unhealthyCount: Int
+    public let containers: [DockerContainer]
+}
+
+public struct DockerContainer: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let image: String
+    public let state: String
+    public let health: String?
+    public let statusText: String
+    public let cpuPercent: Double?
+    public let memoryUsedBytes: UInt64?
+    public let memoryLimitBytes: UInt64?
+}
+
+public struct ProcessMetrics: Codable, Sendable, Equatable, Identifiable {
+    public var id: Int { pid }
+    public let pid: Int
+    public let name: String
+    public let user: String
+    public let cpuPercent: Double
+    public let memoryBytes: UInt64
+    public let command: String
+}
+
+public enum MetricFormatting {
+    public static func bytes(_ value: UInt64) -> String {
+        let units = ["B", "KB", "MB", "GB", "TB"]
+        var size = Double(value)
+        var idx = 0
+        while size >= 1024 && idx < units.count - 1 {
+            size /= 1024
+            idx += 1
+        }
+        if idx == 0 {
+            return "\(value) B"
+        }
+        return String(format: size >= 100 ? "%.0f %@" : "%.1f %@", size, units[idx])
+    }
+
+    public static func rate(_ bytesPerSec: UInt64) -> String {
+        let units = ["B/s", "K/s", "M/s", "G/s"]
+        var size = Double(bytesPerSec)
+        var idx = 0
+        while size >= 1024 && idx < units.count - 1 {
+            size /= 1024
+            idx += 1
+        }
+        if idx == 0 {
+            return "\(bytesPerSec)B/s"
+        }
+        return String(format: size >= 100 ? "%.0f%@" : "%.1f%@", size, units[idx])
+    }
+
+    public static func uptime(_ seconds: UInt64) -> String {
+        let days = seconds / 86_400
+        let hours = (seconds % 86_400) / 3600
+        let mins = (seconds % 3600) / 60
+        if days > 0 {
+            return "\(days)d \(hours)h"
+        }
+        if hours > 0 {
+            return "\(hours)h \(mins)m"
+        }
+        return "\(mins)m"
+    }
+}

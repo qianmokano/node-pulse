@@ -1,0 +1,170 @@
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+use pulse_agent::config::{generate_token, AgentConfig};
+use pulse_agent::net_bind::resolve_bind_addr;
+use pulse_agent::scheduler::TelemetryScheduler;
+use pulse_agent::server::{build_router, AppServerState};
+use tokio::net::TcpListener;
+use tracing::{info, warn};
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "pulse-agent",
+    version,
+    about = "Lightweight telemetry agent for NodePulse"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Debug, Subcommand)]
+enum Commands {
+    /// Run the telemetry agent HTTP/SSE server
+    Run {
+        /// Path to TOML config file (optional)
+        #[arg(short, long, env = "PULSE_CONFIG")]
+        config: Option<PathBuf>,
+
+        /// Listen address ("auto-tailscale", "127.0.0.1:9199", "100.x.y.z:9199", etc.)
+        #[arg(short, long, env = "PULSE_LISTEN")]
+        listen: Option<String>,
+
+        /// Default port used with auto-tailscale bind mode
+        #[arg(short, long, env = "PULSE_PORT")]
+        port: Option<u16>,
+
+        /// Bearer token required on all telemetry endpoints
+        #[arg(short, long, env = "PULSE_TOKEN")]
+        token: Option<String>,
+
+        /// Explicitly allow binding 0.0.0.0 or [::] (unsafe on public networks)
+        #[arg(long, env = "PULSE_ALLOW_ALL_INTERFACES")]
+        allow_all_interfaces: bool,
+
+        /// Explicit Docker Unix socket path (auto-detected if omitted)
+        #[arg(long, env = "PULSE_DOCKER_SOCKET")]
+        docker_socket: Option<String>,
+    },
+    /// Generate a cryptographically secure random Bearer token
+    TokenGen,
+    /// Print an example TOML configuration
+    PrintConfig,
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .with_target(false)
+        .init();
+
+    let cli = Cli::parse();
+    match cli.command {
+        Commands::TokenGen => {
+            println!("{}", generate_token());
+            Ok(())
+        }
+        Commands::PrintConfig => {
+            println!("{}", AgentConfig::example_toml());
+            Ok(())
+        }
+        Commands::Run {
+            config,
+            listen,
+            port,
+            token,
+            allow_all_interfaces,
+            docker_socket,
+        } => {
+            let mut cfg = match config {
+                Some(path) => AgentConfig::from_file(&path)?,
+                None => AgentConfig::default(),
+            };
+            if let Some(l) = listen {
+                cfg.listen = l;
+            }
+            if let Some(p) = port {
+                cfg.port = p;
+            }
+            if let Some(t) = token {
+                cfg.token = t;
+            }
+            if allow_all_interfaces {
+                cfg.allow_all_interfaces = true;
+            }
+            if docker_socket.is_some() {
+                cfg.docker_socket = docker_socket;
+            }
+
+            cfg.validate()?;
+
+            let bind_resolution =
+                resolve_bind_addr(&cfg.listen, cfg.port, cfg.allow_all_interfaces)?;
+            let addr: SocketAddr = bind_resolution.addr;
+            if let Some(note) = &bind_resolution.note {
+                warn!("{note}");
+            }
+
+            let scheduler = Arc::new(
+                TelemetryScheduler::start(
+                    Duration::from_secs(cfg.fast_interval_secs),
+                    Duration::from_secs(cfg.slow_interval_secs),
+                    cfg.history_capacity,
+                    cfg.top_processes,
+                    cfg.docker_socket.clone(),
+                )
+                .await,
+            );
+
+            let state = AppServerState::new(cfg.token.clone(), scheduler.clone());
+            let app = build_router(state);
+
+            let listener = TcpListener::bind(addr).await?;
+            info!(
+                listen = %addr,
+                fast_interval_secs = cfg.fast_interval_secs,
+                slow_interval_secs = cfg.slow_interval_secs,
+                "pulse-agent listening"
+            );
+
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown_signal())
+                .await?;
+
+            scheduler.shutdown();
+            info!("pulse-agent stopped cleanly");
+            Ok(())
+        }
+    }
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sigterm) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sigterm.recv().await;
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+}

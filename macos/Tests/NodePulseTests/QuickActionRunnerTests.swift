@@ -1,0 +1,36 @@
+import NodePulseCore
+import Testing
+
+@Suite("Quick Actions & iTerm2 SSH Safety")
+struct QuickActionRunnerTests {
+    @Test("Validates safe SSH targets and rejects shell injection")
+    func validatesSSHTargets() throws {
+        #expect(QuickActionRunner.isSafeSSHTarget("mini") == true)
+        #expect(QuickActionRunner.isSafeSSHTarget("admin@203.0.113.10 -p 2222") == true)
+        #expect(QuickActionRunner.isSafeSSHTarget("-p 2222 root@100.64.0.13") == true)
+
+        #expect(QuickActionRunner.isSafeSSHTarget("") == false)
+        #expect(QuickActionRunner.isSafeSSHTarget("mini; rm -rf /") == false)
+        #expect(QuickActionRunner.isSafeSSHTarget("$(whoami)@host") == false)
+        #expect(QuickActionRunner.isSafeSSHTarget("-o ProxyCommand=evil host") == false)
+        #expect(QuickActionRunner.isSafeSSHTarget("host -p 99999") == false)
+
+        let cmd = try QuickActionRunner.buildSSHCommand(target: "admin@203.0.113.10 -p 2222")
+        #expect(cmd == "ssh 'admin@203.0.113.10' '-p' '2222'")
+    }
+
+    @Test("Generates iTerm2 AppleScript with properly escaped SSH command")
+    func generatesITerm2Script() {
+        let script = QuickActionRunner.iTerm2AppleScript(command: "ssh 'mini'")
+        #expect(script.contains("tell application \"iTerm2\""))
+        #expect(script.contains("create tab with default profile command \"ssh 'mini'\""))
+        #expect(script.contains("create window with default profile command \"ssh 'mini'\""))
+    }
+
+    @Test("Default settings pick iTerm2 and minimal menu bar")
+    func defaultsMatchPreferences() {
+        let settings = AppSettings()
+        #expect(settings.terminalApp == .iTerm2)
+        #expect(settings.menuBarDisplayMode == .minimal)
+    }
+}

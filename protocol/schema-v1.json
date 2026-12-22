@@ -1,0 +1,220 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://node-pulse.local/protocol/schema-v1.json",
+  "title": "NodePulse Telemetry Protocol v1",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "timestamp",
+    "host",
+    "cpu",
+    "memory",
+    "disks",
+    "network",
+    "gpu",
+    "thermal",
+    "docker",
+    "topProcesses"
+  ],
+  "properties": {
+    "schemaVersion": { "type": "integer", "const": 1 },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "host": {
+      "type": "object",
+      "required": [
+        "hostname",
+        "os",
+        "arch",
+        "platform",
+        "kernel",
+        "cpuModel",
+        "cpuCoresLogical",
+        "uptimeSeconds",
+        "agentVersion"
+      ],
+      "properties": {
+        "hostname": { "type": "string" },
+        "os": { "type": "string" },
+        "arch": { "type": "string" },
+        "platform": { "type": "string" },
+        "kernel": { "type": "string" },
+        "cpuModel": { "type": "string" },
+        "cpuCoresLogical": { "type": "integer", "minimum": 0 },
+        "uptimeSeconds": { "type": "integer", "minimum": 0 },
+        "agentVersion": { "type": "string" }
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "required": ["usagePercent", "perCorePercent", "load1", "load5", "load15"],
+      "properties": {
+        "usagePercent": { "type": "number" },
+        "perCorePercent": { "type": "array", "items": { "type": "number" } },
+        "load1": { "type": "number" },
+        "load5": { "type": "number" },
+        "load15": { "type": "number" }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": [
+        "totalBytes",
+        "usedBytes",
+        "availableBytes",
+        "usedPercent",
+        "swapTotalBytes",
+        "swapUsedBytes",
+        "pressure"
+      ],
+      "properties": {
+        "totalBytes": { "type": "integer", "minimum": 0 },
+        "usedBytes": { "type": "integer", "minimum": 0 },
+        "availableBytes": { "type": "integer", "minimum": 0 },
+        "usedPercent": { "type": "number" },
+        "swapTotalBytes": { "type": "integer", "minimum": 0 },
+        "swapUsedBytes": { "type": "integer", "minimum": 0 },
+        "pressure": { "type": "string", "enum": ["normal", "warn", "critical"] }
+      }
+    },
+    "disks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "mountPoint",
+          "device",
+          "fsType",
+          "totalBytes",
+          "usedBytes",
+          "usedPercent",
+          "readBytesPerSec",
+          "writeBytesPerSec"
+        ],
+        "properties": {
+          "mountPoint": { "type": "string" },
+          "device": { "type": "string" },
+          "fsType": { "type": "string" },
+          "totalBytes": { "type": "integer", "minimum": 0 },
+          "usedBytes": { "type": "integer", "minimum": 0 },
+          "usedPercent": { "type": "number" },
+          "readBytesPerSec": { "type": "integer", "minimum": 0 },
+          "writeBytesPerSec": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "required": [
+        "rxBytesPerSec",
+        "txBytesPerSec",
+        "rxTotalBytes",
+        "txTotalBytes",
+        "primaryInterface"
+      ],
+      "properties": {
+        "rxBytesPerSec": { "type": "integer", "minimum": 0 },
+        "txBytesPerSec": { "type": "integer", "minimum": 0 },
+        "rxTotalBytes": { "type": "integer", "minimum": 0 },
+        "txTotalBytes": { "type": "integer", "minimum": 0 },
+        "primaryInterface": { "type": "string" }
+      }
+    },
+    "gpu": {
+      "type": "object",
+      "required": ["available", "devices"],
+      "properties": {
+        "available": { "type": "boolean" },
+        "vendor": { "type": ["string", "null"] },
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["index", "name"],
+            "properties": {
+              "index": { "type": "integer", "minimum": 0 },
+              "name": { "type": "string" },
+              "utilizationPercent": { "type": ["number", "null"] },
+              "memoryUsedBytes": { "type": ["integer", "null"] },
+              "memoryTotalBytes": { "type": ["integer", "null"] },
+              "temperatureC": { "type": ["number", "null"] },
+              "powerWatts": { "type": ["number", "null"] },
+              "powerLimitWatts": { "type": ["number", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "thermal": {
+      "type": "object",
+      "required": ["sensors"],
+      "properties": {
+        "cpuTempC": { "type": ["number", "null"] },
+        "socPowerWatts": { "type": ["number", "null"] },
+        "cpuPowerWatts": { "type": ["number", "null"] },
+        "gpuPowerWatts": { "type": ["number", "null"] },
+        "anePowerWatts": { "type": ["number", "null"] },
+        "sensors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "tempC"],
+            "properties": {
+              "name": { "type": "string" },
+              "tempC": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "docker": {
+      "type": "object",
+      "required": [
+        "available",
+        "runningCount",
+        "stoppedCount",
+        "unhealthyCount",
+        "containers"
+      ],
+      "properties": {
+        "available": { "type": "boolean" },
+        "socket": { "type": ["string", "null"] },
+        "runningCount": { "type": "integer", "minimum": 0 },
+        "stoppedCount": { "type": "integer", "minimum": 0 },
+        "unhealthyCount": { "type": "integer", "minimum": 0 },
+        "containers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name", "image", "state", "statusText"],
+            "properties": {
+              "id": { "type": "string" },
+              "name": { "type": "string" },
+              "image": { "type": "string" },
+              "state": { "type": "string" },
+              "health": { "type": ["string", "null"] },
+              "statusText": { "type": "string" },
+              "cpuPercent": { "type": ["number", "null"] },
+              "memoryUsedBytes": { "type": ["integer", "null"] },
+              "memoryLimitBytes": { "type": ["integer", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "topProcesses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pid", "name", "user", "cpuPercent", "memoryBytes", "command"],
+        "properties": {
+          "pid": { "type": "integer", "minimum": 0 },
+          "name": { "type": "string" },
+          "user": { "type": "string" },
+          "cpuPercent": { "type": "number" },
+          "memoryBytes": { "type": "integer", "minimum": 0 },
+          "command": { "type": "string" }
+        }
+      }
+    }
+  }
+}

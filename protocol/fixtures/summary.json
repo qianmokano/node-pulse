@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-22T11:45:00Z",
+  "hostname": "mac-mini",
+  "os": "macos",
+  "arch": "arm64",
+  "cpuPercent": 24.6,
+  "memoryPercent": 65.6,
+  "gpuPercent": 14.2,
+  "maxDiskPercent": 57.0,
+  "load1": 2.15,
+  "rxBytesPerSec": 452000,
+  "txBytesPerSec": 128000,
+  "cpuTempC": 47.2,
+  "socPowerWatts": 9.4,
+  "dockerRunning": 2,
+  "dockerTotal": 3,
+  "dockerUnhealthy": 0,
+  "uptimeSeconds": 432100
+}

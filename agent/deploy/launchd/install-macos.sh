@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# NodePulse Agent macOS LaunchAgent installer (no sudo required)
+# Usage:
+#   PULSE_TOKEN="<token>" ./install-macos.sh /path/to/pulse-agent
+
+BIN_SRC="${1:-./pulse-agent}"
+BIN_DIR="${HOME}/.local/bin"
+INSTALL_BIN="${BIN_DIR}/pulse-agent"
+CONFIG_DIR="${HOME}/.config/pulse-agent"
+CONFIG_FILE="${CONFIG_DIR}/config.toml"
+LOG_DIR="${HOME}/Library/Logs/pulse-agent"
+PLIST_DIR="${HOME}/Library/LaunchAgents"
+PLIST_DST="${PLIST_DIR}/com.kano.pulse-agent.plist"
+LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
+PORT="${PULSE_PORT:-9199}"
+TOKEN="${PULSE_TOKEN:-}"
+
+if [[ ! -f "${BIN_SRC}" ]]; then
+  echo "Error: agent binary not found at ${BIN_SRC}" >&2
+  exit 1
+fi
+
+mkdir -p "${BIN_DIR}" "${CONFIG_DIR}" "${LOG_DIR}" "${PLIST_DIR}"
+install -m 0755 "${BIN_SRC}" "${INSTALL_BIN}"
+
+if [[ ! -f "${CONFIG_FILE}" ]]; then
+  if [[ -z "${TOKEN}" ]]; then
+    TOKEN="$("${INSTALL_BIN}" token-gen)"
+  fi
+  umask 077
+  cat > "${CONFIG_FILE}" <<EOF
+listen = "${LISTEN_ADDR}"
+port = ${PORT}
+token = "${TOKEN}"
+allow_all_interfaces = false
+fast_interval_secs = 2
+slow_interval_secs = 5
+history_capacity = 450
+top_processes = 10
+EOF
+  chmod 0600 "${CONFIG_FILE}"
+  echo "Created ${CONFIG_FILE}"
+else
+  echo "Keeping existing ${CONFIG_FILE}"
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TEMPLATE="${SCRIPT_DIR}/com.kano.pulse-agent.plist"
+
+if [[ -f "${TEMPLATE}" ]]; then
+  sed \
+    -e "s|__INSTALL_BIN__|${INSTALL_BIN}|g" \
+    -e "s|__CONFIG_FILE__|${CONFIG_FILE}|g" \
+    -e "s|__LOG_DIR__|${LOG_DIR}|g" \
+    "${TEMPLATE}" > "${PLIST_DST}"
+else
+  cat > "${PLIST_DST}" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.kano.pulse-agent</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>${INSTALL_BIN}</string>
+    <string>run</string>
+    <string>--config</string>
+    <string>${CONFIG_FILE}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>${LOG_DIR}/pulse-agent.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>${LOG_DIR}/pulse-agent.err.log</string>
+</dict>
+</plist>
+EOF
+fi
+
+UID_NUM="$(id -u)"
+launchctl bootout "gui/${UID_NUM}" "${PLIST_DST}" 2>/dev/null || true
+launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DST}"
+launchctl kickstart -k "gui/${UID_NUM}/com.kano.pulse-agent"
+
+echo ""
+echo "pulse-agent LaunchAgent installed and started."
+echo "Config: ${CONFIG_FILE}"
+echo "Logs:   ${LOG_DIR}"

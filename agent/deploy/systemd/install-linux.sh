@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# NodePulse Agent Linux systemd installer
+# Usage:
+#   sudo PULSE_TOKEN="<token>" ./install-linux.sh /path/to/pulse-agent
+
+BIN_SRC="${1:-./pulse-agent}"
+INSTALL_BIN="/usr/local/bin/pulse-agent"
+CONFIG_DIR="/etc/pulse-agent"
+CONFIG_FILE="${CONFIG_DIR}/config.toml"
+SERVICE_DST="/etc/systemd/system/pulse-agent.service"
+LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
+PORT="${PULSE_PORT:-9199}"
+TOKEN="${PULSE_TOKEN:-}"
+
+if [[ "${EUID}" -ne 0 ]]; then
+  echo "Error: please run as root (e.g. sudo PULSE_TOKEN=... $0 $BIN_SRC)" >&2
+  exit 1
+fi
+
+if [[ ! -f "${BIN_SRC}" ]]; then
+  echo "Error: agent binary not found at ${BIN_SRC}" >&2
+  exit 1
+fi
+
+if ! id -u pulse-agent >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin pulse-agent
+fi
+
+if getent group docker >/dev/null 2>&1; then
+  usermod -aG docker pulse-agent || true
+fi
+
+install -m 0755 "${BIN_SRC}" "${INSTALL_BIN}"
+install -d -m 0750 -o root -g pulse-agent "${CONFIG_DIR}"
+
+if [[ ! -f "${CONFIG_FILE}" ]]; then
+  if [[ -z "${TOKEN}" ]]; then
+    TOKEN="$("${INSTALL_BIN}" token-gen)"
+  fi
+  cat > "${CONFIG_FILE}" <<EOF
+listen = "${LISTEN_ADDR}"
+port = ${PORT}
+token = "${TOKEN}"
+allow_all_interfaces = false
+fast_interval_secs = 2
+slow_interval_secs = 5
+history_capacity = 450
+top_processes = 10
+EOF
+  chown root:pulse-agent "${CONFIG_FILE}"
+  chmod 0640 "${CONFIG_FILE}"
+  echo "Created ${CONFIG_FILE}"
+else
+  echo "Keeping existing ${CONFIG_FILE}"
+fi
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/pulse-agent.service" ]]; then
+  install -m 0644 "${SCRIPT_DIR}/pulse-agent.service" "${SERVICE_DST}"
+else
+  cat > "${SERVICE_DST}" <<'EOF'
+[Unit]
+Description=NodePulse Lightweight Telemetry Agent
+After=network-online.target tailscaled.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pulse-agent
+Group=pulse-agent
+SupplementaryGroups=docker
+ExecStart=/usr/local/bin/pulse-agent run --config /etc/pulse-agent/config.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=/etc/pulse-agent
+
+[Install]
+WantedBy=multi-user.target
+EOF
+fi
+
+if ! getent group docker >/dev/null 2>&1; then
+  sed -i '/^SupplementaryGroups=docker$/d' "${SERVICE_DST}"
+fi
+
+systemctl daemon-reload
+systemctl enable --now pulse-agent.service
+systemctl status --no-pager pulse-agent.service || true
+
+echo ""
+echo "pulse-agent installed and started."
+echo "Config: ${CONFIG_FILE}"

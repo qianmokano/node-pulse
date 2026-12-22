@@ -1,0 +1,21 @@
+[Unit]
+Description=NodePulse Lightweight Telemetry Agent
+After=network-online.target tailscaled.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pulse-agent
+Group=pulse-agent
+SupplementaryGroups=docker
+ExecStart=/usr/local/bin/pulse-agent run --config /etc/pulse-agent/config.toml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadOnlyPaths=/etc/pulse-agent
+
+[Install]
+WantedBy=multi-user.target

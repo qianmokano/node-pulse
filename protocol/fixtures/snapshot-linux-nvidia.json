@@ -1,0 +1,106 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-22T11:45:02Z",
+  "host": {
+    "hostname": "vps-sg-01",
+    "os": "linux",
+    "arch": "x86_64",
+    "platform": "Ubuntu 24.04.1 LTS",
+    "kernel": "6.8.0-49-generic",
+    "cpuModel": "AMD EPYC 7763 64-Core Processor",
+    "cpuCoresLogical": 4,
+    "uptimeSeconds": 1842310,
+    "agentVersion": "0.1.0"
+  },
+  "cpu": {
+    "usagePercent": 12.8,
+    "perCorePercent": [10.5, 14.2, 11.1, 15.4],
+    "load1": 0.42,
+    "load5": 0.39,
+    "load15": 0.35
+  },
+  "memory": {
+    "totalBytes": 8589934592,
+    "usedBytes": 4123168604,
+    "availableBytes": 4466765988,
+    "usedPercent": 48.0,
+    "swapTotalBytes": 0,
+    "swapUsedBytes": 0,
+    "pressure": "normal"
+  },
+  "disks": [
+    {
+      "mountPoint": "/",
+      "device": "/dev/vda1",
+      "fsType": "ext4",
+      "totalBytes": 85899345920,
+      "usedBytes": 52398600000,
+      "usedPercent": 61.0,
+      "readBytesPerSec": 102400,
+      "writeBytesPerSec": 348160
+    }
+  ],
+  "network": {
+    "rxBytesPerSec": 1258291,
+    "txBytesPerSec": 911360,
+    "rxTotalBytes": 542100000000,
+    "txTotalBytes": 498200000000,
+    "primaryInterface": "eth0"
+  },
+  "gpu": {
+    "available": true,
+    "vendor": "nvidia",
+    "devices": [
+      {
+        "index": 0,
+        "name": "NVIDIA RTX 4090",
+        "utilizationPercent": 62.0,
+        "memoryUsedBytes": 12884901888,
+        "memoryTotalBytes": 25769803776,
+        "temperatureC": 68.0,
+        "powerWatts": 245.5,
+        "powerLimitWatts": 450.0
+      }
+    ]
+  },
+  "thermal": {
+    "cpuTempC": 52.0,
+    "socPowerWatts": null,
+    "cpuPowerWatts": null,
+    "gpuPowerWatts": 245.5,
+    "anePowerWatts": null,
+    "sensors": [
+      { "name": "k10temp Tctl", "tempC": 52.0 }
+    ]
+  },
+  "docker": {
+    "available": true,
+    "socket": "/var/run/docker.sock",
+    "runningCount": 1,
+    "stoppedCount": 0,
+    "unhealthyCount": 0,
+    "containers": [
+      {
+        "id": "998877665544",
+        "name": "demo-app",
+        "image": "ghcr.io/example/web:v1.0.0",
+        "state": "running",
+        "health": "healthy",
+        "statusText": "Up 12 days (healthy)",
+        "cpuPercent": 4.2,
+        "memoryUsedBytes": 188743680,
+        "memoryLimitBytes": 8589934592
+      }
+    ]
+  },
+  "topProcesses": [
+    {
+      "pid": 891,
+      "name": "demo-app",
+      "user": "1000",
+      "cpuPercent": 4.2,
+      "memoryBytes": 188743680,
+      "command": "/app/server"
+    }
+  ]
+}

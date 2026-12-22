@@ -1,0 +1,124 @@
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use tokio::sync::{watch, Notify};
+use tracing::warn;
+
+use crate::collector::CollectorSuite;
+use crate::model::{HistoryPoint, TelemetrySnapshot};
+use crate::ringbuf::RingBuffer;
+
+pub struct TelemetryScheduler {
+    latest_tx: watch::Sender<Arc<TelemetrySnapshot>>,
+    history: Arc<RwLock<RingBuffer<HistoryPoint>>>,
+    shutdown: Arc<Notify>,
+}
+
+impl TelemetryScheduler {
+    pub async fn start(
+        fast_interval: Duration,
+        slow_interval: Duration,
+        history_capacity: usize,
+        top_processes: usize,
+        docker_socket: Option<String>,
+    ) -> Self {
+        let suite = Arc::new(CollectorSuite::new(top_processes, docker_socket));
+        let initial = Arc::new(suite.collect_full().await);
+
+        let mut rb = RingBuffer::new(history_capacity);
+        rb.push(initial.to_history_point());
+
+        let (latest_tx, _rx) = watch::channel(initial);
+        let history = Arc::new(RwLock::new(rb));
+        let shutdown = Arc::new(Notify::new());
+
+        // Fast loop: CPU, memory, network, GPU, thermal -> merges latest slow state
+        {
+            let suite = suite.clone();
+            let latest_tx = latest_tx.clone();
+            let history = history.clone();
+            let shutdown = shutdown.clone();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(fast_interval);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                // First tick fires immediately; skip because we already ran initial collect_full.
+                ticker.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = shutdown.notified() => break,
+                        _ = ticker.tick() => {
+                            let snap = Arc::new(suite.collect_fast().await);
+                            let point = snap.to_history_point();
+                            if let Ok(mut guard) = history.write() {
+                                guard.push(point);
+                            }
+                            let _ = latest_tx.send(snap);
+                        }
+                    }
+                }
+            });
+        }
+
+        // Slow loop: disks, Docker containers, top processes (isolated with timeout)
+        {
+            let suite = suite.clone();
+            let shutdown = shutdown.clone();
+            tokio::spawn(async move {
+                let mut ticker = tokio::time::interval(slow_interval);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                ticker.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = shutdown.notified() => break,
+                        _ = ticker.tick() => {
+                            let timeout_dur = slow_interval.max(Duration::from_secs(3));
+                            if tokio::time::timeout(timeout_dur, suite.refresh_slow()).await.is_err() {
+                                warn!("slow telemetry collection timed out after {:?}", timeout_dur);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        Self {
+            latest_tx,
+            history,
+            shutdown,
+        }
+    }
+
+    /// Creates a deterministic scheduler backed by a fixed snapshot (for unit tests).
+    pub fn from_static(snapshot: TelemetrySnapshot, history: Vec<HistoryPoint>) -> Self {
+        let cap = history.len().max(10);
+        let mut rb = RingBuffer::new(cap);
+        for p in history {
+            rb.push(p);
+        }
+        let (latest_tx, _rx) = watch::channel(Arc::new(snapshot));
+        Self {
+            latest_tx,
+            history: Arc::new(RwLock::new(rb)),
+            shutdown: Arc::new(Notify::new()),
+        }
+    }
+
+    pub fn latest(&self) -> Arc<TelemetrySnapshot> {
+        self.latest_tx.borrow().clone()
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Arc<TelemetrySnapshot>> {
+        self.latest_tx.subscribe()
+    }
+
+    pub fn history(&self, points: usize) -> Vec<HistoryPoint> {
+        self.history
+            .read()
+            .map(|guard| guard.last_n(points))
+            .unwrap_or_default()
+    }
+
+    pub fn shutdown(&self) {
+        self.shutdown.notify_waiters();
+    }
+}

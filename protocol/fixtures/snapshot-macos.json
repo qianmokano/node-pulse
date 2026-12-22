@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "timestamp": "2026-12-22T11:45:00Z",
+  "host": {
+    "hostname": "mac-mini",
+    "os": "macos",
+    "arch": "arm64",
+    "platform": "macOS 15.4",
+    "kernel": "24.4.0",
+    "cpuModel": "Apple M4",
+    "cpuCoresLogical": 10,
+    "uptimeSeconds": 432100,
+    "agentVersion": "0.1.0"
+  },
+  "cpu": {
+    "usagePercent": 24.6,
+    "perCorePercent": [18.2, 31.0, 22.5, 19.8, 28.4, 24.1, 26.3, 21.7, 29.0, 25.0],
+    "load1": 2.15,
+    "load5": 1.88,
+    "load15": 1.72
+  },
+  "memory": {
+    "totalBytes": 17179869184,
+    "usedBytes": 11274289152,
+    "availableBytes": 5905580032,
+    "usedPercent": 65.6,
+    "swapTotalBytes": 2147483648,
+    "swapUsedBytes": 268435456,
+    "pressure": "normal"
+  },
+  "disks": [
+    {
+      "mountPoint": "/",
+      "device": "/dev/disk3s1s1",
+      "fsType": "apfs",
+      "totalBytes": 500000000000,
+      "usedBytes": 285000000000,
+      "usedPercent": 57.0,
+      "readBytesPerSec": 1240000,
+      "writeBytesPerSec": 512000
+    }
+  ],
+  "network": {
+    "rxBytesPerSec": 452000,
+    "txBytesPerSec": 128000,
+    "rxTotalBytes": 9823412000,
+    "txTotalBytes": 3412090000,
+    "primaryInterface": "en0"
+  },
+  "gpu": {
+    "available": true,
+    "vendor": "apple",
+    "devices": [
+      {
+        "index": 0,
+        "name": "Apple M4 GPU",
+        "utilizationPercent": 14.2,
+        "memoryUsedBytes": null,
+        "memoryTotalBytes": null,
+        "temperatureC": 44.5,
+        "powerWatts": 3.8,
+        "powerLimitWatts": null
+      }
+    ]
+  },
+  "thermal": {
+    "cpuTempC": 47.2,
+    "socPowerWatts": 9.4,
+    "cpuPowerWatts": 4.9,
+    "gpuPowerWatts": 3.8,
+    "anePowerWatts": 0.2,
+    "sensors": [
+      { "name": "CPU Die", "tempC": 47.2 },
+      { "name": "GPU Die", "tempC": 44.5 }
+    ]
+  },
+  "docker": {
+    "available": true,
+    "socket": "/Users/demo/.colima/default/docker.sock",
+    "runningCount": 2,
+    "stoppedCount": 1,
+    "unhealthyCount": 0,
+    "containers": [
+      {
+        "id": "a1b2c3d4e5f6",
+        "name": "demo-app-postgres",
+        "image": "postgres:18",
+        "state": "running",
+        "health": "healthy",
+        "statusText": "Up 3 days (healthy)",
+        "cpuPercent": 1.4,
+        "memoryUsedBytes": 268435456,
+        "memoryLimitBytes": 4294967296
+      },
+      {
+        "id": "f6e5d4c3b2a1",
+        "name": "demo-app-redis",
+        "image": "redis:8",
+        "state": "running",
+        "health": "healthy",
+        "statusText": "Up 3 days (healthy)",
+        "cpuPercent": 0.3,
+        "memoryUsedBytes": 67108864,
+        "memoryLimitBytes": 1073741824
+      },
+      {
+        "id": "112233445566",
+        "name": "test-runner",
+        "image": "python:3.12-slim",
+        "state": "exited",
+        "health": null,
+        "statusText": "Exited (0) 2 hours ago",
+        "cpuPercent": null,
+        "memoryUsedBytes": null,
+        "memoryLimitBytes": null
+      }
+    ]
+  },
+  "topProcesses": [
+    {
+      "pid": 12345,
+      "name": "rustc",
+      "user": "demo",
+      "cpuPercent": 42.1,
+      "memoryBytes": 524288000,
+      "command": "rustc --crate-name pulse_agent"
+    },
+    {
+      "pid": 23456,
+      "name": "qemu-system-aarch64",
+      "user": "demo",
+      "cpuPercent": 11.4,
+      "memoryBytes": 2147483648,
+      "command": "qemu-system-aarch64 -machine virt"
+    }
+  ]
+}
