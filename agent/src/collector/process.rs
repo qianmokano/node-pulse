@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, Users};
 
-use crate::collector::system::round1;
+use crate::collector::system::{round1, UNSUPPORTED_OS};
 use crate::model::ProcessMetrics;
 
 pub struct ProcessCollector {
@@ -21,9 +21,10 @@ impl ProcessCollector {
                     .with_user(sysinfo::UpdateKind::OnlyIfNotSet)
                     .with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
             ),
-        );
+        )
+        .expect(UNSUPPORTED_OS);
         sys.refresh_processes(ProcessesToUpdate::All, true);
-        let users = Users::new_with_refreshed_list();
+        let users = Users::new_with_refreshed_list().expect(UNSUPPORTED_OS);
         Self {
             sys,
             users,
@@ -36,7 +37,6 @@ impl ProcessCollector {
 
         let user_map: HashMap<String, String> = self
             .users
-            .list()
             .iter()
             .map(|u| (u.id().to_string(), u.name().to_string()))
             .collect();
