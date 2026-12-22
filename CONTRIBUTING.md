@@ -39,22 +39,19 @@ together:
 
 ## Releasing the app
 
-Maintainers only. The [Release app](.github/workflows/release-app.yml) workflow signs the app with a
-Developer ID certificate, notarizes it and publishes a GitHub release. It needs these repository
-secrets:
+Maintainers only. Releases are built on a maintainer's Mac, because GitHub's macOS 27 runners are often
+unavailable. You need:
 
-| Secret | Value |
-|---|---|
-| `MACOS_CERTIFICATE_P12` | Developer ID Application certificate and key, exported as `.p12` and base64 encoded |
-| `MACOS_CERTIFICATE_PASSWORD` | Password of the `.p12` file |
-| `NOTARY_KEY_P8` | Contents of an App Store Connect team API key (`.p8`) |
-| `NOTARY_KEY_ID` | Key ID of that API key |
-| `NOTARY_ISSUER_ID` | Issuer ID shown above the list of API keys |
+- A Developer ID Application certificate in your keychain
+- An App Store Connect team API key, saved once under the profile name the script expects:
+
+  ```sh
+  xcrun notarytool store-credentials nodepulse-notary --key AuthKey_ID.p8 --key-id ID --issuer ISSUER_ID
+  ```
 
 1. Set `CFBundleShortVersionString` in `macos/Resources/Info.plist.template`, increase
-   `CFBundleVersion`, and update `CHANGELOG.md`.
-2. Run the workflow manually from the Actions tab. This signs and notarizes the app but only stores it
-   as a workflow artifact.
-3. Push a matching tag, such as `app-v0.1.0`, to publish the release.
+   `CFBundleVersion`, and update `CHANGELOG.md`. Push the change to `main`.
+2. Run `macos/scripts/release-app.sh` to sign and notarize the app without publishing it.
+3. Run `macos/scripts/release-app.sh --publish` to build it again and create the GitHub release.
 
 Contributions are licensed under the [MIT License](LICENSE).
