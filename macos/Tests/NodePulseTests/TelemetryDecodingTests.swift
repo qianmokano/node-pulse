@@ -24,6 +24,7 @@ struct TelemetryDecodingTests {
         #expect(snap.host.hostname == "mac-mini")
         #expect(snap.gpu.available == true)
         #expect(snap.gpu.vendor == "apple")
+        #expect(snap.thermal.systemPowerWatts == 14.2)
         #expect(snap.thermal.socPowerWatts == 9.4)
         #expect(snap.docker.runningCount == 2)
         #expect(snap.topProcesses.count == 2)

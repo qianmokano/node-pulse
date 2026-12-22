@@ -23,7 +23,7 @@ struct OverviewTabView: View {
                     MetricRingGauge(
                         title: "GPU",
                         percent: gpuPct,
-                        subtitle: snapshot.thermal.socPowerWatts.map { String(format: "%.1fW", $0) } ?? (snapshot.gpu.vendor?.uppercased() ?? "GPU")
+                        subtitle: snapshot.thermal.gpuPowerWatts.map { String(format: "%.1fW", $0) } ?? (snapshot.gpu.vendor?.uppercased() ?? "GPU")
                     )
                 } else {
                     MetricRingGauge(

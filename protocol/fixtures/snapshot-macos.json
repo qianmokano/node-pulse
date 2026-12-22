@@ -65,6 +65,7 @@
   },
   "thermal": {
     "cpuTempC": 47.2,
+    "systemPowerWatts": 14.2,
     "socPowerWatts": 9.4,
     "cpuPowerWatts": 4.9,
     "gpuPowerWatts": 3.8,

@@ -4,6 +4,9 @@ mod gpu_linux;
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[path = "gpu_macos.rs"]
 mod gpu_macos;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "smc_macos.rs"]
+mod smc_macos;
 
 use crate::model::{GpuMetrics, ThermalMetrics};
 

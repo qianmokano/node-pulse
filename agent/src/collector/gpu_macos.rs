@@ -1,6 +1,6 @@
 use std::ffi::{c_void, CString};
 use std::ptr;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use core_foundation::base::{CFRelease, TCFType};
 use core_foundation::dictionary::{CFDictionary, CFDictionaryRef, CFMutableDictionaryRef};
@@ -10,6 +10,7 @@ use core_foundation_sys::array::{CFArrayGetCount, CFArrayGetValueAtIndex, CFArra
 use core_foundation_sys::base::{kCFAllocatorDefault, CFAllocatorRef, CFTypeRef};
 use core_foundation_sys::dictionary::CFDictionaryCreateMutableCopy;
 
+use super::smc_macos::SmcReader;
 use crate::collector::system::round1;
 use crate::model::{GpuDevice, GpuMetrics, ThermalMetrics, ThermalSensor};
 
@@ -106,13 +107,18 @@ extern "C" {
 pub struct MacOsAppleSiliconCollector {
     gpu_name: String,
     ioreport: Option<IOReportEnergySampler>,
+    smc: Option<SmcReader>,
 }
 
 impl MacOsAppleSiliconCollector {
     pub fn new() -> Self {
         let gpu_name = detect_apple_gpu_name().unwrap_or_else(|| "Apple Silicon GPU".to_string());
         let ioreport = IOReportEnergySampler::new();
-        Self { gpu_name, ioreport }
+        Self {
+            gpu_name,
+            ioreport,
+            smc: SmcReader::open(),
+        }
     }
 
     pub fn collect(&mut self) -> (GpuMetrics, ThermalMetrics) {
@@ -121,6 +127,7 @@ impl MacOsAppleSiliconCollector {
             .ioreport
             .as_mut()
             .and_then(|sampler| sampler.sample_watts());
+        let system_watts = self.smc.as_ref().and_then(SmcReader::system_power_watts);
         let sensors = sample_hid_temperatures();
 
         let (cpu_temp, gpu_temp) = summarize_temperatures(&sensors);
@@ -147,6 +154,7 @@ impl MacOsAppleSiliconCollector {
 
         let thermal = ThermalMetrics {
             cpu_temp_c: cpu_temp,
+            system_power_watts: system_watts,
             soc_power_watts: soc_watts,
             cpu_power_watts: cpu_watts,
             gpu_power_watts: gpu_watts,
@@ -170,6 +178,7 @@ struct IOReportEnergySampler {
     subscription: *mut IOReportSubscriptionRef,
     subscribed_channels: CFMutableDictionaryRef,
     prev_sample: Option<(CFDictionaryRef, Instant)>,
+    rails: RailPowers,
 }
 
 // IOReport handles are owned exclusively behind a Mutex in CollectorSuite.
@@ -238,6 +247,7 @@ impl IOReportEnergySampler {
                 subscription: sub,
                 subscribed_channels: subscribed,
                 prev_sample,
+                rails: RailPowers::default(),
             })
         }
     }
@@ -265,14 +275,123 @@ impl IOReportEnergySampler {
                 return None;
             }
 
-            let parsed = parse_ioreport_energy_delta(delta, dt);
+            let energy = parse_ioreport_energy_delta(delta);
             CFRelease(delta as CFTypeRef);
-            parsed
+            energy.map(|energy| self.rails.update(&energy, dt, now))
         }
     }
 }
 
-unsafe fn parse_ioreport_energy_delta(delta: CFDictionaryRef, dt_secs: f64) -> Option<PowerSample> {
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum EnergyRail {
+    Cpu,
+    Gpu,
+    /// Coarse duplicate of the GPU rail that newer chips report next to "GPU Energy".
+    GpuCoarse,
+    Ane,
+    Dram,
+}
+
+impl EnergyRail {
+    fn from_channel(name: &str) -> Option<Self> {
+        match name {
+            "CPU Energy" | "CPU" => Some(Self::Cpu),
+            "GPU Energy" => Some(Self::Gpu),
+            "GPU" => Some(Self::GpuCoarse),
+            _ if name.starts_with("ANE") => Some(Self::Ane),
+            _ if name.contains("DRAM") => Some(Self::Dram),
+            _ => None,
+        }
+    }
+}
+
+/// Joules consumed per rail since the previous sample; `None` when the chip lacks the channel.
+#[derive(Debug, Clone, Default)]
+struct EnergyDelta {
+    cpu_j: Option<f64>,
+    gpu_j: Option<f64>,
+    gpu_coarse_j: Option<f64>,
+    ane_j: Option<f64>,
+    dram_j: Option<f64>,
+}
+
+impl EnergyDelta {
+    fn add(&mut self, rail: EnergyRail, joules: f64) {
+        let slot = match rail {
+            EnergyRail::Cpu => &mut self.cpu_j,
+            EnergyRail::Gpu => &mut self.gpu_j,
+            EnergyRail::GpuCoarse => &mut self.gpu_coarse_j,
+            EnergyRail::Ane => &mut self.ane_j,
+            EnergyRail::Dram => &mut self.dram_j,
+        };
+        *slot = Some(slot.unwrap_or(0.0) + joules);
+    }
+}
+
+/// Counters that stay unchanged longer than this are not live enough to derive power from.
+const MAX_COUNTER_INTERVAL: Duration = Duration::from_secs(5);
+
+/// Derives watts from a counter that macOS may refresh far less often than we sample it.
+///
+/// Dividing a refresh by our sampling interval would report 0 W most of the time and a huge
+/// spike once the accumulated energy lands, so power is averaged between two observed
+/// refreshes, and only when those are close enough together to describe the present.
+#[derive(Debug, Default)]
+struct CounterPower {
+    last_refresh: Option<Instant>,
+    watts: Option<f64>,
+}
+
+impl CounterPower {
+    fn update(&mut self, joules: Option<f64>, now: Instant) -> Option<f64> {
+        let since_refresh = self.last_refresh.map(|at| now.duration_since(at));
+        let is_recent = since_refresh.is_some_and(|d| d <= MAX_COUNTER_INTERVAL);
+
+        match joules {
+            Some(joules) if joules > 0.0 => {
+                self.watts = since_refresh
+                    .filter(|d| is_recent && !d.is_zero())
+                    .map(|d| joules / d.as_secs_f64());
+                self.last_refresh = Some(now);
+            }
+            _ if !is_recent => self.watts = None,
+            _ => {}
+        }
+        self.watts
+    }
+}
+
+#[derive(Debug, Default)]
+struct RailPowers {
+    cpu: CounterPower,
+    gpu_coarse: CounterPower,
+    ane: CounterPower,
+    dram: CounterPower,
+}
+
+impl RailPowers {
+    fn update(&mut self, delta: &EnergyDelta, dt_secs: f64, now: Instant) -> PowerSample {
+        let cpu = self.cpu.update(delta.cpu_j, now);
+        let gpu_coarse = self.gpu_coarse.update(delta.gpu_coarse_j, now);
+        let ane = self.ane.update(delta.ane_j, now);
+        let dram = self.dram.update(delta.dram_j, now);
+        // "GPU Energy" refreshes on every sample, so an unchanged value is a genuine 0 W.
+        let gpu = delta.gpu_j.map(|joules| joules / dt_secs).or(gpu_coarse);
+
+        // Without the CPU rail the sum would badly understate the SoC.
+        let soc =
+            cpu.map(|cpu| cpu + gpu.unwrap_or(0.0) + ane.unwrap_or(0.0) + dram.unwrap_or(0.0));
+
+        PowerSample {
+            cpu_w: cpu.map(round1),
+            gpu_w: gpu.map(round1),
+            ane_w: ane.map(round1),
+            soc_w: soc.map(round1),
+        }
+    }
+}
+
+unsafe fn parse_ioreport_energy_delta(delta: CFDictionaryRef) -> Option<EnergyDelta> {
     let dict: CFDictionary<CFString, CFTypeRef> = CFDictionary::wrap_under_get_rule(delta);
     let key = CFString::new("IOReportChannels");
     let array_ref = dict.find(&key).map(|v| *v as CFArrayRef)?;
@@ -280,14 +399,8 @@ unsafe fn parse_ioreport_energy_delta(delta: CFDictionaryRef, dt_secs: f64) -> O
         return None;
     }
 
-    let count = CFArrayGetCount(array_ref);
-    let mut cpu_w = 0.0_f64;
-    let mut gpu_w = 0.0_f64;
-    let mut ane_w = 0.0_f64;
-    let mut dram_w = 0.0_f64;
-    let mut seen_any = false;
-
-    for idx in 0..count {
+    let mut energy = EnergyDelta::default();
+    for idx in 0..CFArrayGetCount(array_ref) {
         let ch = CFArrayGetValueAtIndex(array_ref, idx) as CFDictionaryRef;
         if ch.is_null() {
             continue;
@@ -297,6 +410,9 @@ unsafe fn parse_ioreport_energy_delta(delta: CFDictionaryRef, dt_secs: f64) -> O
             continue;
         }
         let name = cfstring_ref_to_string(IOReportChannelGetChannelName(ch));
+        let Some(rail) = EnergyRail::from_channel(&name) else {
+            continue;
+        };
         let unit = cfstring_ref_to_string(IOReportChannelGetUnitLabel(ch));
         let raw_val = IOReportSimpleGetIntegerValue(ch, 0);
         if raw_val < 0 {
@@ -310,34 +426,10 @@ unsafe fn parse_ioreport_energy_delta(delta: CFDictionaryRef, dt_secs: f64) -> O
             "J" => raw_val as f64,
             _ => continue,
         };
-        let watts = joules / dt_secs;
-
-        if name == "CPU Energy" || name == "CPU" {
-            cpu_w += watts;
-            seen_any = true;
-        } else if name == "GPU Energy" || name == "GPU" {
-            gpu_w += watts;
-            seen_any = true;
-        } else if name.starts_with("ANE") {
-            ane_w += watts;
-            seen_any = true;
-        } else if name.contains("DRAM") {
-            dram_w += watts;
-            seen_any = true;
-        }
+        energy.add(rail, joules);
     }
 
-    if !seen_any {
-        return None;
-    }
-
-    let soc_w = cpu_w + gpu_w + ane_w + dram_w;
-    Some(PowerSample {
-        cpu_w: Some(round1(cpu_w)),
-        gpu_w: Some(round1(gpu_w)),
-        ane_w: Some(round1(ane_w)),
-        soc_w: Some(round1(soc_w)),
-    })
+    Some(energy)
 }
 
 fn detect_apple_gpu_name() -> Option<String> {
@@ -551,5 +643,57 @@ mod tests {
         assert!(gpu.available);
         assert_eq!(gpu.vendor.as_deref(), Some("apple"));
         assert_eq!(gpu.devices.len(), 1);
+    }
+    /// Feeds `(second, joules)` samples to one counter and returns the watts after each.
+    fn run_counter(samples: &[(u64, f64)]) -> Vec<Option<f64>> {
+        let start = Instant::now();
+        let mut counter = CounterPower::default();
+        samples
+            .iter()
+            .map(|(sec, joules)| counter.update(Some(*joules), start + Duration::from_secs(*sec)))
+            .collect()
+    }
+
+    #[test]
+    fn frozen_counter_reports_no_power_instead_of_zero() {
+        assert_eq!(run_counter(&[(2, 0.0), (4, 0.0), (6, 0.0)]), [None; 3]);
+    }
+
+    #[test]
+    fn slow_counter_refresh_never_becomes_a_spike() {
+        // 200 J accumulated over an unknown period, then again 40 s later.
+        let watts = run_counter(&[(2, 200.0), (4, 0.0), (40, 0.0), (42, 200.0), (44, 0.0)]);
+        assert_eq!(watts, [None; 5]);
+    }
+
+    #[test]
+    fn live_counter_is_averaged_between_refreshes_and_expires() {
+        let watts = run_counter(&[
+            (2, 10.0),
+            (4, 10.0),
+            (6, 0.0),
+            (8, 20.0),
+            (10, 0.0),
+            (14, 0.0),
+        ]);
+        assert_eq!(
+            watts,
+            [None, Some(5.0), Some(5.0), Some(5.0), Some(5.0), None]
+        );
+    }
+
+    #[test]
+    fn gpu_is_not_double_counted_and_soc_needs_the_cpu_rail() {
+        let mut energy = EnergyDelta::default();
+        for (name, joules) in [("GPU Energy", 4.0), ("GPU", 4.0), ("CPU Energy", 0.0)] {
+            energy.add(EnergyRail::from_channel(name).unwrap(), joules);
+        }
+        let start = Instant::now();
+        let mut rails = RailPowers::default();
+        rails.update(&energy, 2.0, start);
+        let sample = rails.update(&energy, 2.0, start + Duration::from_secs(2));
+        assert_eq!(sample.gpu_w, Some(2.0));
+        assert_eq!(sample.cpu_w, None);
+        assert_eq!(sample.soc_w, None);
     }
 }

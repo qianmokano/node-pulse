@@ -12,6 +12,7 @@
   "rxBytesPerSec": 452000,
   "txBytesPerSec": 128000,
   "cpuTempC": 47.2,
+  "systemPowerWatts": 14.2,
   "socPowerWatts": 9.4,
   "dockerRunning": 2,
   "dockerTotal": 3,

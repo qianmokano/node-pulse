@@ -149,6 +149,7 @@
       "required": ["sensors"],
       "properties": {
         "cpuTempC": { "type": ["number", "null"] },
+        "systemPowerWatts": { "type": ["number", "null"] },
         "socPowerWatts": { "type": ["number", "null"] },
         "cpuPowerWatts": { "type": ["number", "null"] },
         "gpuPowerWatts": { "type": ["number", "null"] },

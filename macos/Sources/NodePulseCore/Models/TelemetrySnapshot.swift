@@ -48,6 +48,7 @@ public struct TelemetrySnapshot: Codable, Sendable, Equatable {
             rxBytesPerSec: network.rxBytesPerSec,
             txBytesPerSec: network.txBytesPerSec,
             cpuTempC: thermal.cpuTempC,
+            systemPowerWatts: thermal.systemPowerWatts,
             socPowerWatts: thermal.socPowerWatts,
             dockerRunning: docker.runningCount,
             dockerTotal: docker.runningCount + docker.stoppedCount,
@@ -82,6 +83,8 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
     public let rxBytesPerSec: UInt64
     public let txBytesPerSec: UInt64
     public let cpuTempC: Double?
+    /// Whole-machine power draw; nil for agents older than 0.1.2 and unsupported hosts.
+    public let systemPowerWatts: Double?
     public let socPowerWatts: Double?
     public let dockerRunning: Int
     public let dockerTotal: Int
@@ -102,6 +105,7 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
         rxBytesPerSec: UInt64,
         txBytesPerSec: UInt64,
         cpuTempC: Double?,
+        systemPowerWatts: Double? = nil,
         socPowerWatts: Double?,
         dockerRunning: Int,
         dockerTotal: Int,
@@ -121,6 +125,7 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
         self.rxBytesPerSec = rxBytesPerSec
         self.txBytesPerSec = txBytesPerSec
         self.cpuTempC = cpuTempC
+        self.systemPowerWatts = systemPowerWatts
         self.socPowerWatts = socPowerWatts
         self.dockerRunning = dockerRunning
         self.dockerTotal = dockerTotal
@@ -230,6 +235,8 @@ public struct GpuDevice: Codable, Sendable, Equatable, Identifiable {
 
 public struct ThermalMetrics: Codable, Sendable, Equatable {
     public let cpuTempC: Double?
+    /// Whole-machine power draw; nil for agents older than 0.1.2 and unsupported hosts.
+    public let systemPowerWatts: Double?
     public let socPowerWatts: Double?
     public let cpuPowerWatts: Double?
     public let gpuPowerWatts: Double?

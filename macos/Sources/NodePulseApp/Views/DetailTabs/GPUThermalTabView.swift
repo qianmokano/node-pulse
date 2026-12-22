@@ -56,8 +56,11 @@ struct GPUThermalTabView: View {
             }
 
             if hasPowerMetrics {
-                PulseSectionCard(title: "实时功耗分布") {
+                PulseSectionCard(title: "实时功耗") {
                     HStack(spacing: 8) {
+                        if let system = snapshot.thermal.systemPowerWatts {
+                            powerTile("整机", system, .red)
+                        }
                         if let soc = snapshot.thermal.socPowerWatts {
                             powerTile("SoC", soc, .orange)
                         }
@@ -105,7 +108,8 @@ struct GPUThermalTabView: View {
     }
 
     private var hasPowerMetrics: Bool {
-        snapshot.thermal.socPowerWatts != nil
+        snapshot.thermal.systemPowerWatts != nil
+            || snapshot.thermal.socPowerWatts != nil
             || snapshot.thermal.cpuPowerWatts != nil
             || snapshot.thermal.gpuPowerWatts != nil
             || snapshot.thermal.anePowerWatts != nil

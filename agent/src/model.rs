@@ -56,6 +56,7 @@ impl TelemetrySnapshot {
             rx_bytes_per_sec: self.network.rx_bytes_per_sec,
             tx_bytes_per_sec: self.network.tx_bytes_per_sec,
             cpu_temp_c: self.thermal.cpu_temp_c,
+            system_power_watts: self.thermal.system_power_watts,
             soc_power_watts: self.thermal.soc_power_watts,
             docker_running: self.docker.running_count,
             docker_total: self.docker.running_count + self.docker.stopped_count,
@@ -99,6 +100,9 @@ pub struct SummaryResponse {
     pub rx_bytes_per_sec: u64,
     pub tx_bytes_per_sec: u64,
     pub cpu_temp_c: Option<f64>,
+    /// Whole-machine power draw, including everything outside the SoC.
+    #[serde(default)]
+    pub system_power_watts: Option<f64>,
     pub soc_power_watts: Option<f64>,
     pub docker_running: u32,
     pub docker_total: u32,
@@ -208,6 +212,9 @@ pub struct GpuDevice {
 #[serde(rename_all = "camelCase")]
 pub struct ThermalMetrics {
     pub cpu_temp_c: Option<f64>,
+    /// Whole-machine power draw, including everything outside the SoC.
+    #[serde(default)]
+    pub system_power_watts: Option<f64>,
     pub soc_power_watts: Option<f64>,
     pub cpu_power_watts: Option<f64>,
     pub gpu_power_watts: Option<f64>,

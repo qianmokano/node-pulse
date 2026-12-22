@@ -137,7 +137,7 @@ struct NodeCardView: View {
                 Label(String(format: "%.0f°C", temp), systemImage: "thermometer.medium")
                     .foregroundStyle(temp >= 80 ? .orange : .secondary)
             }
-            if let power = summary.socPowerWatts {
+            if let power = summary.systemPowerWatts ?? summary.socPowerWatts {
                 Label(String(format: "%.1fW", power), systemImage: "bolt.fill")
             }
             if summary.dockerTotal > 0 {
