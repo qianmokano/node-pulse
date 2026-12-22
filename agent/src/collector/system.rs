@@ -7,6 +7,9 @@ use crate::model::{
     CpuMetrics, DiskMetrics, HostInfo, MemoryMetrics, NetworkMetrics, AGENT_VERSION,
 };
 
+/// sysinfo constructors fail only on unsupported platforms or when basic kernel queries fail.
+pub(crate) const UNSUPPORTED_OS: &str = "system metrics are unavailable on this OS";
+
 pub struct SystemCollector {
     sys: System,
     disks: Disks,
@@ -22,12 +25,13 @@ impl SystemCollector {
             RefreshKind::nothing()
                 .with_cpu(CpuRefreshKind::everything())
                 .with_memory(MemoryRefreshKind::everything()),
-        );
+        )
+        .expect(UNSUPPORTED_OS);
         sys.refresh_cpu_all();
         sys.refresh_memory();
 
-        let disks = Disks::new_with_refreshed_list();
-        let networks = Networks::new_with_refreshed_list();
+        let disks = Disks::new_with_refreshed_list().expect(UNSUPPORTED_OS);
+        let networks = Networks::new_with_refreshed_list().expect(UNSUPPORTED_OS);
         let (rx_total, tx_total, _) = aggregate_network(&networks);
 
         Self {
@@ -101,15 +105,15 @@ impl SystemCollector {
             .unwrap_or_else(|| "Unknown CPU".to_string());
 
         HostInfo {
-            hostname: System::host_name().unwrap_or_else(|| "unknown".to_string()),
+            hostname: System::host_name().unwrap_or_else(|_| "unknown".to_string()),
             os: normalized_os().to_string(),
             arch: std::env::consts::ARCH.to_string(),
             platform: System::long_os_version()
-                .unwrap_or_else(|| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)),
-            kernel: System::kernel_version().unwrap_or_else(|| "unknown".to_string()),
+                .unwrap_or_else(|_| format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)),
+            kernel: System::kernel_version().unwrap_or_else(|_| "unknown".to_string()),
             cpu_model,
             cpu_cores_logical: self.sys.cpus().len() as u32,
-            uptime_seconds: System::uptime(),
+            uptime_seconds: System::uptime().unwrap_or(0),
             agent_version: AGENT_VERSION.to_string(),
         }
     }
@@ -119,10 +123,10 @@ impl SystemCollector {
             .sys
             .cpus()
             .iter()
-            .map(|c| round1(c.cpu_usage() as f64))
+            .map(|c| round1(c.usage() as f64))
             .collect();
         let usage = round1(self.sys.global_cpu_usage() as f64);
-        let load = System::load_average();
+        let load = System::load_average().unwrap_or_default();
         CpuMetrics {
             usage_percent: usage.clamp(0.0, 100.0),
             per_core_percent: per_core,
@@ -193,7 +197,7 @@ impl SystemCollector {
         let mut seen_mounts = HashSet::new();
         let mut result = Vec::new();
 
-        for disk in self.disks.list() {
+        for disk in &self.disks {
             let mount = disk.mount_point().to_string_lossy().to_string();
             let fs_type = disk.file_system().to_string_lossy().to_lowercase();
             let total = disk.total_space();
@@ -271,6 +275,8 @@ fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
     let mut primary_traffic = 0u64;
 
     for (name, data) in networks {
+        let name = name.to_string_lossy();
+        let name = name.as_ref();
         if is_ignored_iface(name) {
             continue;
         }
@@ -281,7 +287,7 @@ fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
         let traffic = rx.saturating_add(tx);
         if traffic >= primary_traffic {
             primary_traffic = traffic;
-            primary = name.clone();
+            primary = name.to_string();
         }
     }
 
