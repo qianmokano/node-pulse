@@ -21,4 +21,16 @@ struct SSEParserTests {
         let second = parser.feed(line: "")
         #expect(second == SSEEvent(event: "snapshot", data: "line1\nline2"))
     }
+
+    @Test("Dispatches events from a raw byte stream", arguments: ["\n", "\r\n"])
+    func parsesRawBytes(newline: String) {
+        let raw = ["event: bootstrap", "data: {\"name\":\"节点\"}", "", ": keepalive", "", "event: snapshot", "data: 2", "", ""]
+            .joined(separator: newline)
+        var parser = SSEParser()
+        let events = raw.utf8.compactMap { parser.feed(byte: $0) }
+        #expect(events == [
+            SSEEvent(event: "bootstrap", data: "{\"name\":\"节点\"}"),
+            SSEEvent(event: "snapshot", data: "2")
+        ])
+    }
 }

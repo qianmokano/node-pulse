@@ -14,8 +14,25 @@ public struct SSEEvent: Sendable, Equatable {
 public struct SSEParser: Sendable {
     private var currentEvent: String = "message"
     private var dataLines: [String] = []
+    private var lineBuffer: [UInt8] = []
 
     public init() {}
+
+    /// Feeds one raw byte. Use this instead of `AsyncBytes.lines`, which drops the blank lines
+    /// that terminate SSE events.
+    public mutating func feed(byte: UInt8) -> SSEEvent? {
+        guard byte == UInt8(ascii: "\n") else {
+            lineBuffer.append(byte)
+            return nil
+        }
+        // Drop CR as a byte: Swift treats "\r\n" as a single Character.
+        if lineBuffer.last == UInt8(ascii: "\r") {
+            lineBuffer.removeLast()
+        }
+        let line = String(decoding: lineBuffer, as: UTF8.self)
+        lineBuffer.removeAll(keepingCapacity: true)
+        return feed(line: line)
+    }
 
     /// Feeds a single line (without trailing newline). Returns an `SSEEvent` when a blank line terminates an event block.
     public mutating func feed(line rawLine: String) -> SSEEvent? {

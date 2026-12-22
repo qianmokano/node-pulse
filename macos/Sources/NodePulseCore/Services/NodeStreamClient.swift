@@ -177,9 +177,9 @@ public actor NodeStreamClient {
         var parser = SSEParser()
         let decoder = JSONDecoder()
 
-        for try await line in bytes.lines {
-            try Task.checkCancellation()
-            if let event = parser.feed(line: line) {
+        for try await byte in bytes {
+            if let event = parser.feed(byte: byte) {
+                try Task.checkCancellation()
                 let payload = Data(event.data.utf8)
                 switch event.event {
                 case "bootstrap":
