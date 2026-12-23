@@ -262,10 +262,17 @@ public final class AppState {
     }
 
     public func updateSettings(_ transform: (inout AppSettings) -> Void) {
+        let previous = settings
         transform(&settings)
         saveSettings()
         updateActiveTerminal()
-        restartAllMonitors()
+        // Other settings are read when they are used, so they need not interrupt live connections.
+        if settings.activeStreamSeconds != previous.activeStreamSeconds
+            || settings.backgroundPollSeconds != previous.backgroundPollSeconds
+            || settings.pinnedPollSeconds != previous.pinnedPollSeconds
+            || settings.menuBarDisplayMode != previous.menuBarDisplayMode {
+            restartAllMonitors()
+        }
     }
 
     /// The setting always shows the state macOS reports, not the one that was asked for.

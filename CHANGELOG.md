@@ -56,6 +56,12 @@ The agent and the app are versioned separately.
 - Fixed the copied install command printing an error in zsh.
 - An agent whose data the app cannot read is now shown as offline with the reason, instead of connecting
   forever.
+- Fixed SSH tunnels failing or being left running when your SSH configuration shares connections with
+  `ControlMaster`.
+- Alerts now also appear while the app is active, such as with its settings open.
+- The copied install command now uses the paths in the repository, and says what to do first.
+- The Tailscale import marks machines that were already added instead of adding them twice.
+- Changing an alert threshold or the terminal no longer reconnects all nodes.
 
 ## Agent 0.1.3
 

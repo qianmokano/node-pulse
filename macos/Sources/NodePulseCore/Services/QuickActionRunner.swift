@@ -184,6 +184,7 @@ public enum QuickActionRunner {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// For the `agent` folder of the repository, after `cargo build --release`.
     /// Without a comment line, which zsh would try to run.
     public static func buildAgentInstallCommand(
         os: String,
@@ -194,9 +195,9 @@ public enum QuickActionRunner {
         let safeToken = shellQuote(token)
         let safeListen = shellQuote(listen)
         if os.lowercased().contains("mac") || os.lowercased().contains("darwin") {
-            return "PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-macos.sh ./pulse-agent"
+            return "PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./deploy/launchd/install-macos.sh target/release/pulse-agent"
         }
-        return "sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-linux.sh ./pulse-agent"
+        return "sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./deploy/systemd/install-linux.sh target/release/pulse-agent"
     }
 
     public static func isAppInstalled(bundleIdentifier: String) -> Bool {

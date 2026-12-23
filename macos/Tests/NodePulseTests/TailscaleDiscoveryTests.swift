@@ -48,6 +48,21 @@ struct TailscaleDiscoveryTests {
         #expect(peers[2].online == false)
     }
 
+    @Test("Recognizes a node that was already added by any address of the peer")
+    func recognizesAddedNodes() {
+        let peer = TailscalePeer(
+            id: "p1", hostName: "Mac mini", dnsName: "mac-mini.tailnet.ts.net.",
+            ipv4: "100.64.0.13", ipv6: "fd7a:115c:a1e0::13", os: "macOS",
+            online: true, isSelf: false, relay: nil, curAddr: nil
+        )
+        for host in ["100.64.0.13", "fd7a:115c:a1e0::13", "Mac-Mini.tailnet.ts.net", "mac-mini"] {
+            #expect(peer.isTarget(of: .tailscale(host: host, port: 9300)), "\(host)")
+        }
+        #expect(peer.isTarget(of: .direct(baseURL: "100.64.0.13:9199", allowInsecureTLS: false)))
+        #expect(!peer.isTarget(of: .tailscale(host: "100.64.0.1", port: 9199)))
+        #expect(!peer.isTarget(of: .sshTunnel(sshHost: "mac-mini", remotePort: 9199)))
+    }
+
     private func makeCLI(_ body: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("fake-tailscale-\(UUID().uuidString)")
         try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)

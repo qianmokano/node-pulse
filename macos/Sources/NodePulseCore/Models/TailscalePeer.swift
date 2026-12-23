@@ -20,6 +20,15 @@ public struct TailscalePeer: Sendable, Identifiable, Equatable {
         let trimmed = dnsName.trimmingCharacters(in: CharacterSet(charactersIn: "."))
         return trimmed.isEmpty ? nil : trimmed
     }
+
+    /// Whether `connection` already points to this machine, by any of its addresses or names.
+    public func isTarget(of connection: ConnectionMode) -> Bool {
+        guard let host = connection.resolvedDirectBaseURL()?.host else { return false }
+        let shortName = cleanDNSName?.split(separator: ".").first.map(String.init)
+        let addresses = [preferredAddress, ipv4, ipv6, cleanDNSName, shortName].compactMap(\.self)
+        let target = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        return addresses.contains { $0.caseInsensitiveCompare(target) == .orderedSame }
+    }
 }
 
 public enum TailscaleStatusParser {

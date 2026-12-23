@@ -1,3 +1,4 @@
+import Foundation
 import NodePulseCore
 import Testing
 
@@ -59,6 +60,18 @@ struct QuickActionRunnerTests {
     func installCommand(os: String) {
         let command = QuickActionRunner.buildAgentInstallCommand(os: os, token: "t")
         #expect(!command.contains("\n") && !command.contains("#"))
+    }
+
+    @Test("The install command names a script that exists in the agent folder", arguments: ["linux", "macos"])
+    func installScriptExists(os: String) throws {
+        let command = QuickActionRunner.buildAgentInstallCommand(os: os, token: "t")
+        #expect(command.hasSuffix(" target/release/pulse-agent"))
+        let script = try #require(command.split(separator: " ").first { $0.hasSuffix(".sh") })
+        let agent = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("agent")
+        #expect(FileManager.default.isExecutableFile(atPath: agent.appendingPathComponent(String(script)).path))
     }
 
     @Test("Accepts only valid ports", arguments: [("9199", 9199), (" 80 ", 80), ("", nil), ("0", nil), ("65536", nil), ("91x", nil)])

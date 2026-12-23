@@ -183,6 +183,25 @@ struct AppStateTests {
         await server.stop()
     }
 
+    @Test("Only settings that affect monitoring reconnect the nodes")
+    func settingsReconnect() async throws {
+        let summary = try fixture("summary.json")
+        let server = try LocalServer { _, _ in .init(body: summary) }
+        let state = makeState()
+        let node = NodeConfig(name: "n", connection: try await server.start())
+        try state.upsertNode(node, token: nil)
+        try await waitUntil { state.runtimeStates[node.id]?.status == .online }
+
+        state.updateSettings { $0.cpuAlertThreshold = 75 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await server.counts["/v1/summary"] == 1)
+
+        state.updateSettings { $0.backgroundPollSeconds = 60 }
+        try await waitUntil { await server.counts["/v1/summary"] == 2 }
+        await state.shutdown()
+        await server.stop()
+    }
+
     @Test("A node is not saved when its token cannot be stored")
     func tokenSaveFailure() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")

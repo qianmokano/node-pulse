@@ -36,6 +36,10 @@ struct AgentInstallSheet: View {
                 Text("默认仅监听本机 Tailscale 地址（100.64.0.0/10），确保内网隔离安全。")
                     .font(.pulse(.caption))
                     .foregroundStyle(.secondary)
+                Text("请先在远端机器克隆 node-pulse 仓库，进入 agent 目录运行 cargo build --release，再在该目录执行下面的命令。")
+                    .font(.pulse(.caption))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             GlassSegmentedControl(

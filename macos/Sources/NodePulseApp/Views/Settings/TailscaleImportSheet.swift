@@ -38,7 +38,8 @@ struct TailscaleImportSheet: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(peers) { peer in
-                            let isSelected = selectedIDs.contains(peer.id)
+                            let isAdded = isAlreadyAdded(peer)
+                            let isSelected = selectedIDs.contains(peer.id) && !isAdded
                             HStack(spacing: 10) {
                                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                     .font(.system(size: 16))
@@ -54,6 +55,9 @@ struct TailscaleImportSheet: View {
                                             PulseTagPill(text: "本机", tint: .accentColor)
                                         }
                                         PulseTagPill(text: peer.os, tint: .secondary)
+                                        if isAdded {
+                                            PulseTagPill(text: "已添加", tint: .green)
+                                        }
                                     }
                                     Text(peer.preferredAddress)
                                         .font(.pulse(.caption))
@@ -70,7 +74,9 @@ struct TailscaleImportSheet: View {
                             .padding(.vertical, 9)
                             .pulseCardSurface(isHovered: isSelected, cornerMinimum: 13)
                             .contentShape(ConcentricRectangle(corners: .concentric(minimum: .fixed(13)), isUniform: true))
+                            .opacity(isAdded ? 0.55 : 1)
                             .onTapGesture {
+                                guard !isAdded else { return }
                                 if isSelected { selectedIDs.remove(peer.id) }
                                 else { selectedIDs.insert(peer.id) }
                             }
@@ -150,6 +156,10 @@ struct TailscaleImportSheet: View {
         }
         .frame(width: 500, height: 470)
         .onAppear { loadPeers() }
+    }
+
+    private func isAlreadyAdded(_ peer: TailscalePeer) -> Bool {
+        appState.nodes.contains { peer.isTarget(of: $0.connection) }
     }
 
     private func loadPeers() {

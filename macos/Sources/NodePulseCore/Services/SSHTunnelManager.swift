@@ -96,6 +96,10 @@ public actor SSHTunnelManager {
             "-o", "ConnectTimeout=8",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
+            // With connection sharing from the user's configuration, the forward would belong to a
+            // master process that is not tracked here and outlives this one.
+            "-o", "ControlMaster=no",
+            "-o", "ControlPath=none",
             "-L", "127.0.0.1:\(localPort):127.0.0.1:\(remotePort)"
         ]
         args.append(contentsOf: QuickActionRunner.parseSSHArguments(trimmedHost))
