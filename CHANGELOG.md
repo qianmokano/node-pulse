@@ -2,7 +2,7 @@
 
 The agent and the app are versioned separately.
 
-## App (unreleased)
+## App 0.2.0
 
 - App updates are now handled by Sparkle. The app checks for updates in the background and can
   download and install a new version from the update alert. Settings › 关于 shows the current version,
