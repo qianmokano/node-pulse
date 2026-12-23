@@ -56,6 +56,7 @@ The agent and the app are versioned separately.
 - Traffic through VPN interfaces is no longer counted twice.
 - Disk images are no longer listed as disks. On macOS this includes other read-only volumes.
 - CPU temperature on Apple Silicon now uses all CPU sensors.
+- A device mounted at several paths is listed once, so Linux no longer shows `/tmp` and `/var/tmp` as disks.
 
 ## Agent 0.1.2
 

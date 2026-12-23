@@ -52,9 +52,22 @@ impl DiskCollector {
             });
         }
 
-        result.sort_by(|a, b| a.mount_point.cmp(&b.mount_point));
-        result
+        merge_mounts_of_same_device(result)
     }
+}
+
+/// Bind mounts and btrfs subvolumes repeat the usage of their device. systemd's `PrivateTmp` alone adds
+/// `/tmp` and `/var/tmp`. The shortest path is kept. Only `/dev` names are unique: on macOS the name is
+/// the volume's label.
+fn merge_mounts_of_same_device(mut disks: Vec<DiskMetrics>) -> Vec<DiskMetrics> {
+    disks.sort_by(|a, b| {
+        let by_length = a.mount_point.len().cmp(&b.mount_point.len());
+        by_length.then_with(|| a.mount_point.cmp(&b.mount_point))
+    });
+    let mut seen_devices = HashSet::new();
+    disks.retain(|d| !d.device.starts_with("/dev/") || seen_devices.insert(d.device.clone()));
+    disks.sort_by(|a, b| a.mount_point.cmp(&b.mount_point));
+    disks
 }
 
 impl Default for DiskCollector {
@@ -114,6 +127,29 @@ mod tests {
         assert!(!should_include_disk("/run/user/1000", "tmpfs"));
         assert!(!should_include_disk("/snap/core/123", "squashfs"));
         assert!(!should_include_disk("/mnt/cd", "iso9660"));
+    }
+
+    #[test]
+    fn lists_each_device_once() {
+        let disk = |mount: &str, device: &str| DiskMetrics {
+            mount_point: mount.to_string(),
+            device: device.to_string(),
+            fs_type: "ext4".to_string(),
+            total_bytes: 100,
+            used_bytes: 50,
+            used_percent: 50.0,
+            read_bytes_per_sec: 0,
+            write_bytes_per_sec: 0,
+        };
+        let merged = merge_mounts_of_same_device(vec![
+            disk("/var/tmp", "/dev/sda1"),
+            disk("/", "/dev/sda1"),
+            disk("/data", "/dev/sdb1"),
+            disk("/Volumes/A", "Untitled"),
+            disk("/Volumes/B", "Untitled"),
+        ]);
+        let mounts: Vec<_> = merged.iter().map(|d| d.mount_point.as_str()).collect();
+        assert_eq!(mounts, ["/", "/Volumes/A", "/Volumes/B", "/data"]);
     }
 
     #[test]
