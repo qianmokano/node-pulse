@@ -2,6 +2,10 @@
 
 The agent and the app are versioned separately.
 
+## App (unreleased)
+
+- Added an app icon and a matching menu bar icon.
+
 ## Agent 0.1.2
 
 - Fixed metrics staying frozen at the values collected when the agent started.

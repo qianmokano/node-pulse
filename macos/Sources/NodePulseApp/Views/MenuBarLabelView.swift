@@ -6,9 +6,15 @@ struct MenuBarLabelView: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: iconName)
-                .symbolRenderingMode(.hierarchical)
-                .imageScale(.medium)
+            if appState.overallHealth == .critical {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .imageScale(.medium)
+                    .accessibilityLabel("NodePulse 严重告警")
+            } else {
+                Image(nsImage: NodePulseMark.menuBarImage)
+                    .accessibilityLabel("NodePulse")
+            }
 
             Circle()
                 .fill(statusColor)
@@ -22,13 +28,6 @@ struct MenuBarLabelView: View {
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
-        }
-    }
-
-    private var iconName: String {
-        switch appState.overallHealth {
-        case .critical: return "exclamationmark.triangle.fill"
-        default: return "server.rack"
         }
     }
 
