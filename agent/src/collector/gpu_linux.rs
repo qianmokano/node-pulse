@@ -26,8 +26,12 @@ impl LinuxGpuThermal {
     pub fn collect(&mut self) -> (GpuMetrics, ThermalMetrics) {
         let gpu = self.collect_nvidia();
         let mut thermal = collect_hwmon_thermal(Path::new("/sys/class/hwmon"));
-        if thermal.sensors.is_empty() {
-            thermal = collect_thermal_zones(Path::new("/sys/class/thermal"));
+        if thermal.cpu_temp_c.is_none() {
+            let zones = collect_thermal_zones(Path::new("/sys/class/thermal"));
+            thermal.cpu_temp_c = zones.cpu_temp_c;
+            if thermal.sensors.is_empty() {
+                thermal.sensors = zones.sensors;
+            }
         }
 
         if let Some(total_gpu_w) = gpu
@@ -148,9 +152,40 @@ fn parse_opt_f64(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }
 
+/// How well a sensor describes the whole CPU, lower is better. None for other parts, such as SSDs.
+fn cpu_sensor_rank(source: &str, label: &str) -> Option<u8> {
+    let source = source.to_lowercase();
+    match source.as_str() {
+        "coretemp" if label.starts_with("Package") => Some(0),
+        "k10temp" | "zenpower" if label == "Tdie" => Some(0),
+        "x86_pkg_temp" => Some(0),
+        // Can include a fixed offset, unlike Tdie.
+        "k10temp" | "zenpower" if label == "Tctl" => Some(1),
+        "coretemp" | "k10temp" | "zenpower" => Some(2),
+        "acpitz" => Some(3),
+        _ if ["cpu", "soc", "bigcore", "littlecore"]
+            .iter()
+            .any(|part| source.contains(part)) =>
+        {
+            Some(2)
+        }
+        _ => None,
+    }
+}
+
+/// The hottest of the best-ranked sensors, as there can be several CPUs or cores.
+fn cpu_temperature(ranked: &[(u8, f64)]) -> Option<f64> {
+    let best = ranked.iter().map(|(rank, _)| *rank).min()?;
+    ranked
+        .iter()
+        .filter(|(rank, _)| *rank == best)
+        .map(|(_, temp)| *temp)
+        .reduce(f64::max)
+}
+
 pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
     let mut sensors = Vec::new();
-    let mut preferred_cpu_temp: Option<f64> = None;
+    let mut cpu_temps = Vec::new();
 
     let Ok(entries) = fs::read_dir(root) else {
         return ThermalMetrics::default();
@@ -187,20 +222,16 @@ pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
                 .ok()
                 .filter(|s| !s.is_empty());
 
+            if let Some(rank) = cpu_sensor_rank(&chip, label.as_deref().unwrap_or_default()) {
+                cpu_temps.push((rank, temp_c));
+            }
+
             let sensor_name = match (&chip[..], label) {
                 ("", Some(l)) => l,
                 (c, Some(l)) => format!("{c} {l}"),
                 (c, None) if !c.is_empty() => c.to_string(),
                 _ => fname.clone(),
             };
-
-            let is_cpu_chip = matches!(
-                chip.as_str(),
-                "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" | "soc_thermal"
-            );
-            if is_cpu_chip && preferred_cpu_temp.is_none() {
-                preferred_cpu_temp = Some(temp_c);
-            }
 
             sensors.push(ThermalSensor {
                 name: sensor_name,
@@ -210,10 +241,8 @@ pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
     }
 
     sensors.sort_by(|a, b| a.name.cmp(&b.name));
-    let cpu_temp_c = preferred_cpu_temp.or_else(|| sensors.first().map(|s| s.temp_c));
-
     ThermalMetrics {
-        cpu_temp_c,
+        cpu_temp_c: cpu_temperature(&cpu_temps),
         sensors,
         ..ThermalMetrics::default()
     }
@@ -221,6 +250,7 @@ pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
 
 fn collect_thermal_zones(root: &Path) -> ThermalMetrics {
     let mut sensors = Vec::new();
+    let mut cpu_temps = Vec::new();
     let Ok(entries) = fs::read_dir(root) else {
         return ThermalMetrics::default();
     };
@@ -243,14 +273,16 @@ fn collect_thermal_zones(root: &Path) -> ThermalMetrics {
         let ztype = fs::read_to_string(dir.join("type"))
             .map(|s| s.trim().to_string())
             .unwrap_or(name);
+        if let Some(rank) = cpu_sensor_rank(&ztype, "") {
+            cpu_temps.push((rank, temp_c));
+        }
         sensors.push(ThermalSensor {
             name: ztype,
             temp_c,
         });
     }
-    let cpu_temp_c = sensors.first().map(|s| s.temp_c);
     ThermalMetrics {
-        cpu_temp_c,
+        cpu_temp_c: cpu_temperature(&cpu_temps),
         sensors,
         ..ThermalMetrics::default()
     }
@@ -279,6 +311,29 @@ mod tests {
         let hung = run_with_timeout(shell("exec sleep 30"), Duration::from_millis(100));
         assert_eq!(hung, None);
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn cpu_temperature_ignores_other_parts_and_prefers_the_whole_package() {
+        let root = std::env::temp_dir().join(format!("pulse-agent-hwmon-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let add = |dir: &str, chip: &str, index: u32, label: &str, temp: u32| {
+            let dir = root.join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("name"), chip).unwrap();
+            fs::write(dir.join(format!("temp{index}_label")), label).unwrap();
+            fs::write(dir.join(format!("temp{index}_input")), temp.to_string()).unwrap();
+        };
+        add("hwmon0", "nvme", 1, "Composite", 90_000);
+        assert_eq!(collect_hwmon_thermal(&root).cpu_temp_c, None);
+        add("hwmon1", "coretemp", 2, "Core 0", 70_000);
+        assert_eq!(collect_hwmon_thermal(&root).cpu_temp_c, Some(70.0));
+        add("hwmon1", "coretemp", 1, "Package id 0", 61_000);
+        add("hwmon2", "coretemp", 1, "Package id 1", 64_000);
+        let thermal = collect_hwmon_thermal(&root);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(thermal.cpu_temp_c, Some(64.0));
+        assert_eq!(thermal.sensors.len(), 4);
     }
 
     #[test]

@@ -63,6 +63,11 @@ The agent and the app are versioned separately.
 - Traffic through VPN interfaces is no longer counted twice.
 - Disk images are no longer listed as disks. On macOS this includes other read-only volumes.
 - CPU temperature on Apple Silicon now uses all CPU sensors.
+- `auto-tailscale` no longer mistakes an internet provider's address in 100.64.0.0/10 for Tailscale.
+- Disks, containers and processes are dropped when they can no longer be read, instead of showing old values.
+- CPU temperature on Linux now covers the whole CPU, and is hidden instead of using an SSD's sensor.
+- Traffic is no longer counted again on bridges, bonds and VLANs.
+- The installers now say when a given token is not used because a configuration already exists.
 - A device mounted at several paths is listed once, so Linux no longer shows `/tmp` and `/var/tmp` as disks.
 
 ## Agent 0.1.2

@@ -37,15 +37,29 @@ pub fn is_tailscale_ipv4(ip: Ipv4Addr) -> bool {
     octets[0] == 100 && (64..=127).contains(&octets[1])
 }
 
-/// Finds the first Tailscale IPv4 address from local network interfaces.
+/// Finds the Tailscale IPv4 address of this machine.
 pub fn detect_tailscale_ipv4() -> Option<Ipv4Addr> {
     let addrs = if_addrs::get_if_addrs().ok()?;
-    pick_tailscale_ipv4(addrs.into_iter().map(|iface| iface.ip()))
+    let addrs: Vec<_> = addrs
+        .into_iter()
+        .map(|iface| (iface.ip(), iface.name))
+        .collect();
+    pick_tailscale_ipv4(&addrs)
 }
 
-fn pick_tailscale_ipv4(ips: impl IntoIterator<Item = IpAddr>) -> Option<Ipv4Addr> {
-    ips.into_iter().find_map(|ip| match ip {
-        IpAddr::V4(v4) if is_tailscale_ipv4(v4) => Some(v4),
+/// Internet providers use 100.64.0.0/10 too, so the address alone could belong to a public interface.
+/// The interface must also have a Tailscale IPv6 address or Tailscale's default name.
+fn pick_tailscale_ipv4(addrs: &[(IpAddr, String)]) -> Option<Ipv4Addr> {
+    let is_tailscale = |name: &str| {
+        name.starts_with("tailscale")
+            || name.starts_with("utun")
+            || addrs.iter().any(|(ip, other)| {
+                other == name
+                    && matches!(ip, IpAddr::V6(v6) if v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0])
+            })
+    };
+    addrs.iter().find_map(|(ip, name)| match ip {
+        IpAddr::V4(v4) if is_tailscale_ipv4(*v4) && is_tailscale(name) => Some(*v4),
         _ => None,
     })
 }
@@ -193,15 +207,24 @@ mod tests {
     }
 
     #[test]
-    fn pick_tailscale_finds_first_cgnat_ip() {
-        let ips = vec![
-            IpAddr::V4(Ipv4Addr::LOCALHOST),
-            IpAddr::V4(Ipv4Addr::new(192, 168, 1, 5)),
-            IpAddr::V4(Ipv4Addr::new(100, 101, 102, 103)),
+    fn picks_only_addresses_of_the_tailscale_interface() {
+        let pick = |addrs: &[(&str, &str)]| {
+            let addrs: Vec<_> = addrs
+                .iter()
+                .map(|(ip, name)| (ip.parse().unwrap(), name.to_string()))
+                .collect();
+            pick_tailscale_ipv4(&addrs).map(|ip| ip.to_string())
+        };
+        let wan = ("100.64.1.2", "ppp0");
+        assert_eq!(pick(&[("127.0.0.1", "lo"), wan]), None);
+        let tailnet = Some("100.101.102.103".to_string());
+        assert_eq!(pick(&[wan, ("100.101.102.103", "tailscale0")]), tailnet);
+        assert_eq!(pick(&[wan, ("100.101.102.103", "utun4")]), tailnet);
+        let custom_name = [
+            wan,
+            ("100.101.102.103", "ts-net"),
+            ("fd7a:115c:a1e0::5", "ts-net"),
         ];
-        assert_eq!(
-            pick_tailscale_ipv4(ips),
-            Some(Ipv4Addr::new(100, 101, 102, 103))
-        );
+        assert_eq!(pick(&custom_name), tailnet);
     }
 }

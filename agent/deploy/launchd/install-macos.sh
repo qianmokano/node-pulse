@@ -16,6 +16,7 @@ PLIST_DST="${PLIST_DIR}/com.kano.pulse-agent.plist"
 LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
 PORT="${PULSE_PORT:-9199}"
 TOKEN="${PULSE_TOKEN:-}"
+TOKEN_IGNORED=false
 
 if [[ ! -f "${BIN_SRC}" ]]; then
   echo "Error: agent binary not found at ${BIN_SRC}" >&2
@@ -44,6 +45,9 @@ EOF
   echo "Created ${CONFIG_FILE}"
 else
   echo "Keeping existing ${CONFIG_FILE}"
+  if [[ -n "${TOKEN}" ]] && ! grep -qF "token = \"${TOKEN}\"" "${CONFIG_FILE}"; then
+    TOKEN_IGNORED=true
+  fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -92,3 +96,8 @@ echo ""
 echo "pulse-agent LaunchAgent installed and started."
 echo "Config: ${CONFIG_FILE}"
 echo "Logs:   ${LOG_DIR}"
+if "${TOKEN_IGNORED}"; then
+  echo ""
+  echo "Warning: the given token was NOT used, because a configuration already exists." >&2
+  echo "Use the token in ${CONFIG_FILE} in the app, or change it there and restart the agent." >&2
+fi

@@ -22,7 +22,11 @@ impl TelemetryScheduler {
         top_processes: usize,
         docker_socket: Option<String>,
     ) -> Self {
-        let suite = Arc::new(CollectorSuite::new(top_processes, docker_socket));
+        let suite = Arc::new(CollectorSuite::new(
+            top_processes,
+            docker_socket,
+            slow_interval,
+        ));
         refresh_slow(&suite, slow_interval).await;
         let initial = Arc::new(suite.collect_fast().await);
 

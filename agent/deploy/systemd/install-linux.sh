@@ -13,6 +13,7 @@ SERVICE_DST="/etc/systemd/system/pulse-agent.service"
 LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
 PORT="${PULSE_PORT:-9199}"
 TOKEN="${PULSE_TOKEN:-}"
+TOKEN_IGNORED=false
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Error: please run as root (e.g. sudo PULSE_TOKEN=... $0 $BIN_SRC)" >&2
@@ -54,6 +55,9 @@ EOF
   echo "Created ${CONFIG_FILE}"
 else
   echo "Keeping existing ${CONFIG_FILE}"
+  if [[ -n "${TOKEN}" ]] && ! grep -qF "token = \"${TOKEN}\"" "${CONFIG_FILE}"; then
+    TOKEN_IGNORED=true
+  fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -98,3 +102,8 @@ systemctl status --no-pager pulse-agent.service || true
 echo ""
 echo "pulse-agent installed and started."
 echo "Config: ${CONFIG_FILE}"
+if "${TOKEN_IGNORED}"; then
+  echo ""
+  echo "Warning: the given token was NOT used, because a configuration already exists." >&2
+  echo "Use the token in ${CONFIG_FILE} in the app, or change it there and restart the agent." >&2
+fi

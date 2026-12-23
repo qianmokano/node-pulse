@@ -203,10 +203,14 @@ fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
     let mut primary = String::new();
     let mut primary_traffic = 0u64;
 
+    let names = networks
+        .keys()
+        .map(|name| name.to_string_lossy().into_owned());
+    let counted = counted_ifaces(names.collect(), is_physical_iface);
     for (name, data) in networks {
         let name = name.to_string_lossy();
         let name = name.as_ref();
-        if is_ignored_iface(name) {
+        if !counted.iter().any(|counted| counted == name) {
             continue;
         }
         let rx = data.total_received();
@@ -223,6 +227,24 @@ fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
     (rx_total, tx_total, primary)
 }
 
+/// Bridges, bonds and VLANs repeat the traffic of the physical interfaces below them, so only physical
+/// ones count where they can be told apart. Containers have none, and macOS does not say.
+fn counted_ifaces(mut names: Vec<String>, is_physical: impl Fn(&str) -> bool) -> Vec<String> {
+    names.retain(|name| !is_ignored_iface(name));
+    if names.iter().any(|name| is_physical(name)) {
+        names.retain(|name| is_physical(name));
+    }
+    names
+}
+
+fn is_physical_iface(name: &str) -> bool {
+    cfg!(target_os = "linux")
+        && std::path::Path::new("/sys/class/net")
+            .join(name)
+            .join("device")
+            .exists()
+}
+
 fn is_ignored_iface(name: &str) -> bool {
     // Tunnelled traffic is counted again on the physical interface that carries it.
     const TUNNEL_PREFIXES: &[&str] = &["utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec"];
@@ -235,6 +257,8 @@ fn is_ignored_iface(name: &str) -> bool {
         || name.starts_with("awdl")
         || name.starts_with("llw")
         || name.starts_with("bridge")
+        || name.starts_with("bond")
+        || name.starts_with("vlan")
 }
 
 #[cfg(target_os = "macos")]
@@ -325,6 +349,15 @@ mod tests {
         for name in ["en0", "eth0", "wlan0", "enp3s0"] {
             assert!(!is_ignored_iface(name), "{name}");
         }
+    }
+
+    #[test]
+    fn counts_traffic_only_on_physical_interfaces_if_there_are_any() {
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let host = names(&["lo", "enp3s0", "br0", "enp3s0.100", "virbr0", "cni0"]);
+        assert_eq!(counted_ifaces(host, |n| n == "enp3s0"), ["enp3s0"]);
+        let container = names(&["lo", "eth0"]);
+        assert_eq!(counted_ifaces(container, |_| false), ["eth0"]);
     }
 
     #[test]
