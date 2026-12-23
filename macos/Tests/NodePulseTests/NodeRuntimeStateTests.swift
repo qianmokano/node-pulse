@@ -40,6 +40,31 @@ struct NodeRuntimeStateTests {
         #expect(state.loadPercent == 5.0 / Double(snapshot.host.cpuCoresLogical) * 100)
     }
 
+    @Test("A snapshot goes stale with age, even while polls keep the node online")
+    func outdatedSnapshot() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        var state = NodeRuntimeState()
+        #expect(!state.isSnapshotOutdated(now: now))
+
+        state.snapshot = try fixture("snapshot-macos.json", as: TelemetrySnapshot.self)
+        state.status = .online
+        state.lastUpdated = now
+        state.snapshotUpdated = now.addingTimeInterval(-59)
+        #expect(!state.isSnapshotOutdated(now: now))
+        state.snapshotUpdated = now.addingTimeInterval(-60)
+        #expect(state.isSnapshotOutdated(now: now))
+    }
+
+    @Test("Tells token problems apart from address problems that mention the token")
+    func offlineReasonKind() {
+        #expect(OfflineReason(error: NodeClientError.missingToken).kind == .token)
+        #expect(OfflineReason(error: NodeClientError.unauthorized).kind == .token)
+        #expect(OfflineReason(error: NodeClientError.insecurePublicHTTP("example.com")).kind == .address)
+        #expect(OfflineReason(error: NodeClientError.invalidEndpoint).kind == .address)
+        #expect(OfflineReason(error: NodeClientError.httpStatus(500)).kind == .other)
+        #expect(OfflineReason(error: URLError(.timedOut)).kind == .other)
+    }
+
     @Test("Formats the age of old values")
     func age() {
         let now = Date(timeIntervalSince1970: 1_000_000)

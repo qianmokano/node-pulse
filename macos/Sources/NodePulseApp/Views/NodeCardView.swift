@@ -141,12 +141,12 @@ struct NodeCardView: View {
         }
     }
 
-    private func offlineRow(reason: String) -> some View {
+    private func offlineRow(reason: OfflineReason) -> some View {
         HStack(spacing: 6) {
             OfflineNoticeView(reason: reason, lastUpdated: state.lastUpdated)
             Spacer(minLength: 4)
-            if reason.contains("Token") {
-                Button("配置 Token", action: onEdit)
+            if reason.kind != .other {
+                Button(reason.kind == .token ? "配置 Token" : "修改地址", action: onEdit)
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
                     .controlSize(.mini)
@@ -200,13 +200,13 @@ struct NodeCardView: View {
                 Spacer()
             case .offline(let reason):
                 HStack(spacing: 6) {
-                    Image(systemName: reason.contains("Token") ? "key.slash.fill" : "wifi.slash")
+                    Image(systemName: reason.kind == .token ? "key.slash.fill" : "wifi.slash")
                         .font(.system(size: 11))
                         .foregroundStyle(.white)
                         .padding(5)
                         .background(Color.red.opacity(0.85), in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(reason)
+                        Text(reason.message)
                             .font(.pulse(.body, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
@@ -217,7 +217,7 @@ struct NodeCardView: View {
                     }
                 }
                 Spacer(minLength: 4)
-                Button(reason.contains("Token") ? "配置 Token" : "编辑") {
+                Button(reason.kind == .token ? "配置 Token" : "编辑") {
                     onEdit()
                 }
                 .buttonStyle(.glassProminent)

@@ -6,6 +6,8 @@ The agent and the app are versioned separately.
 
 - Added an app icon and a matching menu bar and panel icon.
 - SSH now opens in the system's default terminal unless you pick one in Settings. Added Otty.
+  If the default is Warp, Terminal is used, because Warp cannot be told to run a command.
+  Terminal is also used when the terminal you picked is not installed.
 - The panel now fits its content. Quit moved from the footer to the gear menu.
 - Normal metrics now share the icon's blue, so only high values stand out in orange or red.
 - The CPU chart on each card is labeled and scales to its recent peak.
@@ -13,6 +15,8 @@ The agent and the app are versioned separately.
 - Error messages no longer show a green check mark, and stay visible longer.
 - Fixed menu bar numbers and alerts using old values after the panel was closed.
 - Offline nodes now show the reason and the age of their last values, which are dimmed.
+- Node details no longer show old values as live after the panel is reopened.
+- Fixed a deleted node still sending an offline alert if it was being refreshed.
 - The load bar now accounts for the number of CPU cores.
 - Refresh now reports its result once every node has answered or failed.
 - Deleting a node now asks for confirmation.

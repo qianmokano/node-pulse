@@ -91,6 +91,11 @@ public enum TerminalApp: String, Codable, Sendable, CaseIterable, Identifiable {
         }
     }
 
+    /// Warp has no way to run a command from outside, so SSH only copies the command and opens the app.
+    public var canRunCommands: Bool {
+        self != .warp
+    }
+
     public init?(bundleIdentifier: String) {
         let match = Self.allCases.first {
             $0.bundleIdentifier?.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
@@ -184,11 +189,37 @@ public struct AppSettings: Codable, Sendable, Equatable {
     }
 }
 
+/// Why a node is offline, and which kind of fix it needs.
+public struct OfflineReason: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        case token
+        case address
+        case other
+    }
+
+    public let kind: Kind
+    public let message: String
+
+    public init(kind: Kind = .other, message: String) {
+        self.kind = kind
+        self.message = message
+    }
+
+    public init(error: any Error) {
+        let kind: Kind = switch error as? NodeClientError {
+        case .missingToken, .unauthorized: .token
+        case .invalidEndpoint, .insecurePublicHTTP: .address
+        case .httpStatus, nil: .other
+        }
+        self.init(kind: kind, message: error.localizedDescription)
+    }
+}
+
 public enum NodeConnectionStatus: Sendable, Equatable {
     case idle
     case connecting
     case online
-    case offline(String)
+    case offline(OfflineReason)
 
     public var isOnline: Bool {
         if case .online = self { return true }
@@ -213,9 +244,16 @@ public struct NodeRuntimeState: Sendable, Equatable {
         summary ?? snapshot?.toSummary()
     }
 
-    public var offlineReason: String? {
+    public var offlineReason: OfflineReason? {
         if case .offline(let reason) = status { return reason }
         return nil
+    }
+
+    /// Whether the snapshot is too old to show as live. The stream sends one at least every 10 seconds,
+    /// so a minute without one means the panel was closed or the stream has stalled.
+    public func isSnapshotOutdated(now: Date = Date()) -> Bool {
+        guard snapshot != nil, let snapshotUpdated else { return false }
+        return now.timeIntervalSince(snapshotUpdated) >= 60
     }
 
     /// 1-minute load relative to the core count; nil until a snapshot has reported the cores.

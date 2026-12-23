@@ -112,12 +112,24 @@ public enum QuickActionRunner {
 
     /// macOS has no "default terminal" setting. Terminals that offer to become the default register
     /// as the handler for executables, so that handler is used. `ssh://` is not a good signal: it can
-    /// belong to an SSH client that cannot run a command. Unsupported apps fall back to Terminal.
-    public static func resolveTerminal(_ terminal: TerminalApp) -> TerminalApp {
-        guard terminal == .system else { return terminal }
+    /// belong to an SSH client that cannot run a command.
+    /// A chosen terminal that is not installed also falls back to Terminal.
+    public static func resolveTerminal(
+        _ terminal: TerminalApp,
+        isInstalled: (String) -> Bool = isAppInstalled
+    ) -> TerminalApp {
+        if let bundleID = terminal.bundleIdentifier {
+            return isInstalled(bundleID) ? terminal : .terminal
+        }
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: .unixExecutable),
               let bundleID = Bundle(url: appURL)?.bundleIdentifier else { return .terminal }
-        return TerminalApp(bundleIdentifier: bundleID) ?? .terminal
+        return systemTerminal(bundleIdentifier: bundleID)
+    }
+
+    /// Falls back to Terminal for apps that are unsupported or cannot be told to run a command.
+    public static func systemTerminal(bundleIdentifier: String) -> TerminalApp {
+        guard let app = TerminalApp(bundleIdentifier: bundleIdentifier), app.canRunCommands else { return .terminal }
+        return app
     }
 
     public static func openSSH(target: String, terminal: TerminalApp) throws {
@@ -127,12 +139,7 @@ public enum QuickActionRunner {
         case .otty:
             try runAppleScript(ottyAppleScript(command: command))
         case .iTerm2:
-            if isAppInstalled(bundleIdentifiers: ["com.googlecode.iterm2"]) {
-                try runAppleScript(iTerm2AppleScript(command: command))
-            } else {
-                // Graceful fallback to Terminal.app if iTerm2 is not installed
-                try runAppleScript(terminalAppAppleScript(command: command))
-            }
+            try runAppleScript(iTerm2AppleScript(command: command))
         case .terminal, .system:
             try runAppleScript(terminalAppAppleScript(command: command))
         case .ghostty:
@@ -194,8 +201,8 @@ public enum QuickActionRunner {
         """
     }
 
-    private static func isAppInstalled(bundleIdentifiers: [String]) -> Bool {
-        bundleIdentifiers.contains { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) != nil }
+    public static func isAppInstalled(bundleIdentifier: String) -> Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) != nil
     }
 
     private static func runAppleScript(_ source: String) throws {

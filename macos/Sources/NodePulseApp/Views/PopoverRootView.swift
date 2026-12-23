@@ -66,7 +66,8 @@ struct PopoverRootView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .padding(.bottom, 14)
+                // Node details have a button dock at the bottom that the toast must not cover.
+                .padding(.bottom, appState.selectedNodeID == nil ? 14 : 54)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }

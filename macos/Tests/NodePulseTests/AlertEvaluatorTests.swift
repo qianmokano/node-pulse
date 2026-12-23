@@ -52,7 +52,7 @@ struct AlertEvaluatorTests {
         let node = NodeConfig(name: "mac-mini", connection: .tailscale(host: "100.64.0.13", port: 9199))
         let settings = AppSettings(alertsEnabled: true)
         var state = NodeRuntimeState()
-        state.status = .offline("Connection refused")
+        state.status = .offline(OfflineReason(message: "Connection refused"))
 
         let alerts = evaluator.evaluate(node: node, state: state, settings: settings)
         #expect(alerts.count == 1)

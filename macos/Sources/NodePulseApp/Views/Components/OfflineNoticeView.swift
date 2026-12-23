@@ -3,25 +3,25 @@ import SwiftUI
 
 /// Why a node is offline and how old the values still on screen are.
 struct OfflineNoticeView: View {
-    let reason: String
+    let reason: OfflineReason
     let lastUpdated: Date?
 
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: reason.contains("Token") ? "key.slash.fill" : "wifi.slash")
+            Image(systemName: reason.kind == .token ? "key.slash.fill" : "wifi.slash")
                 .foregroundStyle(.red)
             TimelineView(.periodic(from: .now, by: 15)) { context in
                 Text(headline(now: context.date))
                     .fontWeight(.semibold)
             }
             .fixedSize()
-            Text(reason)
+            Text(reason.message)
                 .foregroundStyle(.secondary)
                 .truncationMode(.tail)
         }
         .font(.pulse(.body))
         .lineLimit(1)
-        .help(reason)
+        .help(reason.message)
         .accessibilityElement(children: .combine)
     }
 

@@ -23,6 +23,10 @@ public final class AppState {
     public var toastMessage: String?
     public private(set) var toastIsError = false
     public private(set) var isRefreshing = false
+    public private(set) var refreshingNodeIDs: Set<UUID> = []
+    /// The terminal SSH opens in, with "follow the system default" already resolved. Stored because
+    /// every card shows it and the lookup is too slow to repeat on each redraw.
+    public private(set) var activeTerminal: TerminalApp = .terminal
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore
@@ -45,6 +49,7 @@ public final class AppState {
         self.client = client
         self.nodes = configStore.loadNodes()
         self.settings = configStore.loadSettings()
+        updateActiveTerminal()
 
         for node in nodes {
             runtimeStates[node.id] = NodeRuntimeState()
@@ -91,6 +96,7 @@ public final class AppState {
     public func setPopoverVisible(_ visible: Bool) {
         guard isPopoverVisible != visible else { return }
         isPopoverVisible = visible
+        if visible { updateActiveTerminal() }
         restartAllMonitors()
     }
 
@@ -100,21 +106,42 @@ public final class AppState {
         isRefreshing = true
         let fullSnapshot = isPopoverVisible
         Task {
-            let failed = await withTaskGroup(of: Bool.self) { group in
+            let failedIDs = await withTaskGroup(of: UUID?.self) { group in
                 for (node, token) in targets {
                     group.addTask {
-                        await self.fetchOnce(node: node, token: token, fullSnapshot: fullSnapshot)
+                        await self.fetchOnce(node: node, token: token, fullSnapshot: fullSnapshot) ? nil : node.id
                     }
                 }
-                var failed = 0
-                for await succeeded in group where !succeeded { failed += 1 }
-                return failed
+                var failedIDs: Set<UUID> = []
+                for await case let id? in group { failedIDs.insert(id) }
+                return failedIDs
             }
             isRefreshing = false
+            // Nodes deleted during the refresh are left out of the result.
+            let remaining = targets.map(\.0).filter(isKnown)
+            let failed = remaining.count { failedIDs.contains($0.id) }
+            guard !remaining.isEmpty else { return }
             if failed == 0 {
-                showToast("已刷新 \(targets.count) 个节点")
+                showToast("已刷新 \(remaining.count) 个节点")
             } else {
-                showToast("\(failed)/\(targets.count) 个节点刷新失败", isError: true)
+                showToast("\(failed)/\(remaining.count) 个节点刷新失败", isError: true)
+            }
+        }
+    }
+
+    /// Refreshes one node, so its result does not wait for or depend on the others.
+    public func refreshNow(node: NodeConfig) {
+        guard refreshingNodeIDs.insert(node.id).inserted else { return }
+        let token = tokenStore.loadToken(for: node.id) ?? ""
+        let fullSnapshot = isPopoverVisible
+        Task {
+            let succeeded = await fetchOnce(node: node, token: token, fullSnapshot: fullSnapshot)
+            refreshingNodeIDs.remove(node.id)
+            guard isKnown(node) else { return }
+            if succeeded {
+                showToast("已刷新 \(node.name)")
+            } else {
+                showToast("\(node.name) 刷新失败", isError: true)
             }
         }
     }
@@ -180,6 +207,7 @@ public final class AppState {
         let oldLaunch = settings.launchAtLogin
         transform(&settings)
         configStore.saveSettings(settings)
+        updateActiveTerminal()
         if settings.launchAtLogin != oldLaunch {
             applyLaunchAtLogin(settings.launchAtLogin)
         }
@@ -197,16 +225,19 @@ public final class AppState {
 
     // MARK: - Quick Actions
 
-    /// The terminal SSH opens in, with "follow the system default" already resolved.
-    public var activeTerminal: TerminalApp {
-        QuickActionRunner.resolveTerminal(settings.terminalApp)
+    private func updateActiveTerminal() {
+        let resolved = QuickActionRunner.resolveTerminal(settings.terminalApp)
+        if activeTerminal != resolved { activeTerminal = resolved }
     }
 
     public func openSSH(for node: NodeConfig) {
         do {
+            updateActiveTerminal()
             let terminal = activeTerminal
             try QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: terminal)
-            showToast("已在 \(terminal.title) 打开 SSH")
+            showToast(terminal.canRunCommands
+                ? "已在 \(terminal.title) 打开 SSH"
+                : "SSH 命令已复制，请在 \(terminal.title) 中粘贴")
         } catch {
             showToast(error.localizedDescription, isError: true)
         }
@@ -286,7 +317,7 @@ public final class AppState {
                 } catch {
                     if Task.isCancelled { break }
                     await MainActor.run {
-                        self.markOffline(node: node, reason: error.localizedDescription)
+                        self.markOffline(node: node, reason: OfflineReason(error: error))
                     }
                     try? await Task.sleep(for: .seconds(backoffSecs))
                     backoffSecs = min(backoffSecs * 2.0, 30.0)
@@ -322,13 +353,19 @@ public final class AppState {
             return true
         } catch {
             if !Task.isCancelled {
-                markOffline(node: node, reason: error.localizedDescription)
+                markOffline(node: node, reason: OfflineReason(error: error))
             }
             return false
         }
     }
 
+    /// A request can finish after its node was deleted. Its result must not bring the node's state back.
+    private func isKnown(_ node: NodeConfig) -> Bool {
+        nodes.contains { $0.id == node.id }
+    }
+
     private func handleStreamMessage(node: NodeConfig, message: NodeStreamMessage) {
+        guard isKnown(node) else { return }
         switch message {
         case .bootstrap(let boot, let rttMs):
             var state = runtimeStates[node.id] ?? NodeRuntimeState()
@@ -348,6 +385,7 @@ public final class AppState {
     }
 
     private func applySnapshot(node: NodeConfig, snapshot: TelemetrySnapshot, rttMs: Int?) {
+        guard isKnown(node) else { return }
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
         state.status = .online
         if let rttMs { state.rttMs = rttMs }
@@ -368,6 +406,7 @@ public final class AppState {
     }
 
     private func applySummary(node: NodeConfig, summary: SummaryResponse, rttMs: Int) {
+        guard isKnown(node) else { return }
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
         state.status = .online
         state.rttMs = rttMs
@@ -377,7 +416,8 @@ public final class AppState {
         evaluateAlerts(for: node, state: state)
     }
 
-    private func markOffline(node: NodeConfig, reason: String) {
+    private func markOffline(node: NodeConfig, reason: OfflineReason) {
+        guard isKnown(node) else { return }
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
         state.status = .offline(reason)
         runtimeStates[node.id] = state
