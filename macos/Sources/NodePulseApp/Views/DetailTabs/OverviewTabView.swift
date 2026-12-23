@@ -5,6 +5,7 @@ struct OverviewTabView: View {
     let snapshot: TelemetrySnapshot
     let history: [HistoryPoint]
     @Environment(\.alertThresholds) private var thresholds
+    @Environment(\.isStaleData) private var isStale
 
     private var fullestDisk: DiskMetrics? {
         snapshot.disks.max { $0.usedPercent < $1.usedPercent }
@@ -127,7 +128,7 @@ struct OverviewTabView: View {
         }
     }
 
-    /// Always neutral: one busy core is normal.
+    /// Never a warning color: one busy core is normal.
     private func perCoreHeatmap(cores: [Double]) -> some View {
         let shown = Array(cores.prefix(32).enumerated())
         return HStack(spacing: 3) {
@@ -137,7 +138,7 @@ struct OverviewTabView: View {
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(PulseMetrics.neutral)
+                            .fill(isStale ? PulseMetrics.stale : PulseMetrics.normal)
                             .frame(height: max(3, geo.size.height * clamped / 100))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,7 +154,7 @@ struct OverviewTabView: View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 18))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(isStale ? PulseMetrics.stale : PulseMetrics.normal)
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
                     .font(.pulse(.caption, weight: .medium))

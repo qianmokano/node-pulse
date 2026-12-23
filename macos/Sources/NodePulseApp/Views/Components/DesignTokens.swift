@@ -2,16 +2,22 @@ import AppKit
 import SwiftUI
 
 enum PulseMetrics {
-    static let neutral = Color.primary.opacity(0.55)
+    /// The app icon's blue, for normal values. Gray is left to mean stale data.
+    static let normal = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.40, green: 0.63, blue: 1.0, alpha: 1)
+            : NSColor(srgbRed: 0.18, green: 0.42, blue: 0.93, alpha: 1)
+    })
+    static let stale = Color.gray
     /// For metrics without an alert setting.
     static let defaultAlertPercent: Double = 90
 
-    /// Normal values stay neutral so that only a problem draws the eye:
+    /// All normal values share one color so that only a problem draws the eye:
     /// red from the alert threshold, orange within 10 points of it.
     static func thresholdColor(for percent: Double, alertAt: Double = defaultAlertPercent) -> Color {
         if percent >= alertAt { return .red }
         if percent >= alertAt - 10 { return .orange }
-        return neutral
+        return normal
     }
 
     /// Nil while the temperature is normal.
@@ -30,6 +36,8 @@ struct AlertThresholds: Equatable {
 
 extension EnvironmentValues {
     @Entry var alertThresholds = AlertThresholds()
+    /// Set by `staleData(_:)`; charts then draw in gray.
+    @Entry var isStaleData = false
 }
 
 /// The only text sizes in the app. Symbols are sized separately.

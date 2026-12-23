@@ -7,12 +7,14 @@ struct MetricBarView: View {
     var detail: String? = nil
     var alertAt: Double = PulseMetrics.defaultAlertPercent
 
+    @Environment(\.isStaleData) private var isStale
+
     private var clamped: Double {
         min(max(percent ?? 0, 0), 100)
     }
 
     private var barColor: Color {
-        PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt)
+        isStale ? PulseMetrics.stale : PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt)
     }
 
     var body: some View {
@@ -59,8 +61,12 @@ struct MetricRingGauge: View {
     let subtitle: String
     var alertAt: Double = PulseMetrics.defaultAlertPercent
 
+    @Environment(\.isStaleData) private var isStale
+
     private var clamped: Double { min(max(percent, 0), 100) }
-    private var ringColor: Color { PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt) }
+    private var ringColor: Color {
+        isStale ? PulseMetrics.stale : PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt)
+    }
 
     var body: some View {
         VStack(spacing: 6) {

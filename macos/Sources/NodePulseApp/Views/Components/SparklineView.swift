@@ -11,6 +11,10 @@ struct SparklineView: View {
     /// Scales the axis to the recent peak instead of 0–100%.
     var fitsToPeak: Bool = false
 
+    @Environment(\.isStaleData) private var isStale
+
+    private var lineColor: Color { isStale ? PulseMetrics.stale : tint }
+
     /// The floor keeps idle noise from looking like real load.
     private var upperBound: Double {
         guard fitsToPeak else { return 100 }
@@ -40,7 +44,7 @@ struct SparklineView: View {
                     .interpolationMethod(.catmullRom)
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [tint.opacity(0.32), tint.opacity(0.01)],
+                            colors: [lineColor.opacity(0.32), lineColor.opacity(0.01)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -52,7 +56,7 @@ struct SparklineView: View {
                     )
                     .interpolationMethod(.catmullRom)
                     .lineStyle(StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(lineColor)
                 }
 
                 if showLiveDot, let last = indexed.last {
@@ -62,7 +66,7 @@ struct SparklineView: View {
                         y: .value("V", lastVal)
                     )
                     .symbolSize(18)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(lineColor)
                 }
             }
             .chartXAxis(.hidden)

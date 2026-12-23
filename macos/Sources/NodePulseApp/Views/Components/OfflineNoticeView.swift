@@ -32,8 +32,8 @@ struct OfflineNoticeView: View {
 }
 
 extension View {
-    /// Fades values that are no longer live.
+    /// Fades values that are no longer live and turns their charts gray.
     func staleData(_ isStale: Bool) -> some View {
-        opacity(isStale ? 0.45 : 1).saturation(isStale ? 0 : 1)
+        opacity(isStale ? 0.45 : 1).environment(\.isStaleData, isStale)
     }
 }
