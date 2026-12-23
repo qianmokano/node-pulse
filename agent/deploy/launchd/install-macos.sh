@@ -89,7 +89,17 @@ fi
 
 UID_NUM="$(id -u)"
 launchctl bootout "gui/${UID_NUM}" "${PLIST_DST}" 2>/dev/null || true
-launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DST}"
+# bootout can return before the old agent has stopped, and bootstrap fails until then.
+ATTEMPT=1
+until ERROR="$(launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DST}" 2>&1)"; do
+  if [[ "${ATTEMPT}" -ge 10 ]]; then
+    echo "Error: could not start the LaunchAgent: ${ERROR}" >&2
+    echo "It needs a user who is logged in to the desktop of this Mac." >&2
+    exit 1
+  fi
+  ATTEMPT=$((ATTEMPT + 1))
+  sleep 1
+done
 launchctl kickstart -k "gui/${UID_NUM}/com.kano.pulse-agent"
 
 echo ""

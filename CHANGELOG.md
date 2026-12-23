@@ -75,6 +75,11 @@ The agent and the app are versioned separately.
 - Traffic is no longer counted again on bridges, bonds and VLANs.
 - The installers now say when a given token is not used because a configuration already exists.
 - A device mounted at several paths is listed once, so Linux no longer shows `/tmp` and `/var/tmp` as disks.
+  This includes ZFS datasets.
+- Disk usage on Linux now matches `df`, instead of counting space reserved for root as used.
+- Removable drives that Linux desktops mount in `/run/media` are now listed.
+- Containers are now found when another Docker tool left an unused socket behind.
+- The macOS installer now waits for the old agent to stop, so an upgrade no longer leaves it stopped.
 
 ## Agent 0.1.2
 

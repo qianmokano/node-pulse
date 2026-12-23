@@ -268,6 +268,7 @@ pub struct ProcessMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
 
     #[test]
     fn golden_fixtures_roundtrip_and_summary_match() {
@@ -290,5 +291,74 @@ mod tests {
         assert_eq!(linux.gpu.vendor.as_deref(), Some("nvidia"));
         assert_eq!(linux.gpu.devices.len(), 1);
         assert_eq!(linux.gpu.devices[0].power_watts, Some(245.5));
+    }
+
+    /// Checks `value` against the parts of JSON Schema that schema-v1.json uses. Properties missing from
+    /// the schema are errors too, so that it cannot fall behind the model.
+    fn check_schema(value: &Value, schema: &Value, path: &str) {
+        let matches_type = |name: &Value| match name.as_str().unwrap() {
+            "object" => value.is_object(),
+            "array" => value.is_array(),
+            "string" => value.is_string(),
+            "boolean" => value.is_boolean(),
+            "integer" => value.is_i64() || value.is_u64(),
+            "number" => value.is_number(),
+            "null" => value.is_null(),
+            other => panic!("{path}: unknown type {other}"),
+        };
+        let is_valid_type = match &schema["type"] {
+            Value::Array(names) => names.iter().any(matches_type),
+            name => matches_type(name),
+        };
+        assert!(is_valid_type, "{path}: {value} is not {}", schema["type"]);
+        if let Some(expected) = schema.get("const") {
+            assert_eq!(value, expected, "{path}");
+        }
+        if let Some(allowed) = schema["enum"].as_array() {
+            assert!(allowed.contains(value), "{path}: {value}");
+        }
+        if let Some(minimum) = schema["minimum"].as_f64() {
+            assert!(value.as_f64().unwrap() >= minimum, "{path}: {value}");
+        }
+        for name in schema["required"].as_array().into_iter().flatten() {
+            let name = name.as_str().unwrap();
+            assert!(value.get(name).is_some(), "{path}.{name} is missing");
+        }
+        for (name, child) in value.as_object().into_iter().flatten() {
+            let property = &schema["properties"][name];
+            assert!(property.is_object(), "{path}.{name} is not in the schema");
+            check_schema(child, property, &format!("{path}.{name}"));
+        }
+        for (index, item) in value.as_array().into_iter().flatten().enumerate() {
+            check_schema(item, &schema["items"], &format!("{path}[{index}]"));
+        }
+    }
+
+    /// Fails for properties that are only in the schema. `value` must have no empty lists.
+    fn check_no_extra_properties(value: &Value, schema: &Value, path: &str) {
+        for (name, property) in schema["properties"].as_object().into_iter().flatten() {
+            let child = value.get(name);
+            assert!(child.is_some(), "{path}.{name} is only in the schema");
+            check_no_extra_properties(child.unwrap(), property, &format!("{path}.{name}"));
+        }
+        if let Some(items) = schema.get("items") {
+            check_no_extra_properties(&value[0], items, &format!("{path}[0]"));
+        }
+    }
+
+    #[test]
+    fn schema_matches_the_fixtures_and_the_model() {
+        let schema: Value =
+            serde_json::from_str(include_str!("../../protocol/schema-v1.json")).unwrap();
+        for raw in [
+            include_str!("../../protocol/fixtures/snapshot-macos.json"),
+            include_str!("../../protocol/fixtures/snapshot-linux-nvidia.json"),
+        ] {
+            check_schema(&serde_json::from_str(raw).unwrap(), &schema, "fixture");
+            let snapshot: TelemetrySnapshot = serde_json::from_str(raw).unwrap();
+            let serialized = serde_json::to_value(snapshot).unwrap();
+            check_schema(&serialized, &schema, "model");
+            check_no_extra_properties(&serialized, &schema, "model");
+        }
     }
 }

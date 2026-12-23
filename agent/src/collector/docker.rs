@@ -43,17 +43,20 @@ impl DockerCollector {
     }
 
     pub async fn collect(&self) -> DockerMetrics {
-        let Some(socket_path) = self.resolve_socket() else {
-            return DockerMetrics::default();
-        };
+        self.collect_from_first(&self.sockets()).await
+    }
 
-        match self.collect_from_socket(&socket_path).await {
-            Ok(metrics) => metrics,
-            Err(_) => DockerMetrics {
-                available: false,
-                socket: Some(socket_path.to_string_lossy().to_string()),
-                ..DockerMetrics::default()
-            },
+    /// Uses the first socket that answers, because a Docker tool that is stopped or was replaced can
+    /// leave its socket file behind.
+    async fn collect_from_first(&self, sockets: &[PathBuf]) -> DockerMetrics {
+        for socket in sockets {
+            if let Ok(metrics) = self.collect_from_socket(socket).await {
+                return metrics;
+            }
+        }
+        DockerMetrics {
+            socket: sockets.first().map(|s| s.to_string_lossy().to_string()),
+            ..DockerMetrics::default()
         }
     }
 
@@ -158,20 +161,18 @@ impl DockerCollector {
         })
     }
 
-    fn resolve_socket(&self) -> Option<PathBuf> {
+    /// The existing sockets to try, in order. An explicit choice is the only one.
+    fn sockets(&self) -> Vec<PathBuf> {
         if let Some(explicit) = &self.configured_socket {
             let p = PathBuf::from(explicit);
-            if p.exists() {
-                return Some(p);
-            }
-            return None;
+            return if p.exists() { vec![p] } else { Vec::new() };
         }
 
         if let Ok(docker_host) = std::env::var("DOCKER_HOST") {
             if let Some(stripped) = docker_host.strip_prefix("unix://") {
                 let p = PathBuf::from(stripped);
                 if p.exists() {
-                    return Some(p);
+                    return vec![p];
                 }
             }
         }
@@ -185,7 +186,8 @@ impl DockerCollector {
             candidates.push(h.join(".rd/docker.sock"));
         }
 
-        candidates.into_iter().find(|p| p.exists())
+        candidates.retain(|p| p.exists());
+        candidates
     }
 }
 
@@ -368,6 +370,44 @@ mod tests {
         );
         assert_eq!(compute_cpu_percent(previous, sample(1_000, 5)), None);
         assert_eq!(compute_cpu_percent(previous, previous), None);
+    }
+
+    #[tokio::test]
+    async fn skips_a_socket_that_nobody_serves() {
+        let path = |name: &str| {
+            std::env::temp_dir().join(format!("pulse-agent-{name}-{}.sock", std::process::id()))
+        };
+        let (stale, live) = (path("stale"), path("live"));
+        for sock in [&stale, &live] {
+            let _ = std::fs::remove_file(sock);
+        }
+        // Closing a listener leaves its socket file behind.
+        drop(UnixListener::bind(&stale).expect("bind stale socket"));
+        let listener = UnixListener::bind(&live).expect("bind live socket");
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0u8; 2048]).await;
+            let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]";
+            let _ = stream.write_all(answer).await;
+        });
+
+        let collector = DockerCollector::new(None);
+        let found = collector
+            .collect_from_first(&[stale.clone(), live.clone()])
+            .await;
+        assert!(found.available);
+        assert_eq!(found.socket.as_deref(), live.to_str());
+
+        let missing = collector
+            .collect_from_first(std::slice::from_ref(&stale))
+            .await;
+        assert!(!missing.available);
+        assert_eq!(missing.socket.as_deref(), stale.to_str());
+
+        server.await.unwrap();
+        for sock in [&stale, &live] {
+            let _ = std::fs::remove_file(sock);
+        }
     }
 
     #[tokio::test]

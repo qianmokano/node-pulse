@@ -35,7 +35,7 @@ cd node-pulse/agent
 cargo build --release
 ```
 
-macOS（安装为 LaunchAgent，不需要 root）：
+macOS（安装为 LaunchAgent，不需要 root；只在该用户登录桌面后运行，没有显示器的 Mac 请开启自动登录）：
 
 ```sh
 ./deploy/launchd/install-macos.sh target/release/pulse-agent
@@ -98,7 +98,7 @@ agent 使用明文 HTTP，请通过 Tailscale 或 SSH 隧道访问，不要把�
 
 - `agent/`：Rust 后台程序和安装脚本
 - `macos/`：SwiftUI 应用
-- `protocol/`：两边测试共用的 JSON 协议和样例
+- `protocol/`：JSON 协议（由 agent 测试检查）和两边测试共用的样例
 
 ## 参与贡献
 
