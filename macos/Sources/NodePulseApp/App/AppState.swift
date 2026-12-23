@@ -32,6 +32,7 @@ public final class AppState {
     public private(set) var saveError: String?
     /// Why the app does not start at login although the user asked for it.
     public private(set) var loginItemMessage: String?
+    public let updates = UpdateController()
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore

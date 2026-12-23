@@ -16,6 +16,9 @@ let package = Package(
             targets: ["NodePulse"]
         )
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.1")
+    ],
     targets: [
         .target(
             name: "NodePulseCore",
@@ -23,7 +26,10 @@ let package = Package(
         ),
         .executableTarget(
             name: "NodePulse",
-            dependencies: ["NodePulseCore"],
+            dependencies: [
+                "NodePulseCore",
+                .product(name: "Sparkle", package: "Sparkle")
+            ],
             path: "Sources/NodePulseApp"
         ),
         .testTarget(

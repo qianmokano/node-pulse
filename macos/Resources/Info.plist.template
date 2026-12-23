@@ -28,6 +28,14 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>NodePulse uses Apple Events to open SSH sessions in your terminal app.</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/qianmokano/node-pulse/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>MWogPn2EFF+9OwWeDht/QO/o1D6BwKOI5LqXwYKJ7bo=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUVerifyUpdateBeforeExtraction</key>
+    <true/>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>

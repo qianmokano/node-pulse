@@ -18,6 +18,9 @@ struct SettingsView: View {
             Tab("通用与告警", systemImage: "slider.horizontal.3") {
                 generalTab
             }
+            Tab("关于", systemImage: "info.circle") {
+                aboutTab
+            }
         }
         .frame(width: 560, height: 440)
         .sheet(isPresented: $showingNewNode) {
@@ -225,6 +228,53 @@ struct SettingsView: View {
                     in: 50...100,
                     step: 5
                 )
+            }
+        }
+        .formStyle(.grouped)
+        .scrollEdgeEffectStyle(.soft, for: .all)
+    }
+
+    private var aboutTab: some View {
+        Form {
+            Section("版本") {
+                LabeledContent("当前版本", value: appState.updates.currentVersion)
+            }
+
+            Section("更新") {
+                if appState.updates.isAvailable {
+                    Toggle("自动检查更新", isOn: Binding(
+                        get: { appState.updates.automaticallyChecksForUpdates },
+                        set: { appState.updates.setAutomaticallyChecksForUpdates($0) }
+                    ))
+                    Toggle("自动下载并安装更新", isOn: Binding(
+                        get: { appState.updates.automaticallyDownloadsUpdates },
+                        set: { appState.updates.setAutomaticallyDownloadsUpdates($0) }
+                    ))
+                    .disabled(
+                        !appState.updates.automaticallyChecksForUpdates
+                            || !appState.updates.allowsAutomaticUpdates
+                    )
+
+                    HStack(spacing: 10) {
+                        Button {
+                            appState.updates.checkForUpdates()
+                        } label: {
+                            Label("检查更新…", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .disabled(!appState.updates.canCheckForUpdates)
+
+                        Spacer()
+
+                        Text("由 Sparkle 提供")
+                            .font(.pulse(.caption))
+                            .foregroundStyle(.secondary)
+                    }
+                } else if let message = appState.updates.unavailableMessage {
+                    SettingsErrorLabel(message: message)
+                    Text("更新功能仅在打包并配置 Sparkle 更新源与签名公钥的 App 中可用。")
+                        .font(.pulse(.body))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .formStyle(.grouped)
