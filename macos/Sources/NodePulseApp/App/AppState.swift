@@ -38,8 +38,9 @@ public final class AppState {
     /// Bumped by every edit, so results requested with an older address or token can be told apart.
     private var nodeRevisions: [UUID: Int] = [:]
     private var streamRetryDelays: [UUID: Double] = [:]
-    /// Streams sitting out their retry delay. A successful refresh reconnects these at once.
-    private var waitingStreamIDs: Set<UUID> = []
+    /// Streams that have delivered data on their current connection. A successful refresh reconnects
+    /// all others, which are waiting to retry or stuck connecting.
+    private var liveStreamIDs: Set<UUID> = []
     private var openingSSHNodeIDs: Set<UUID> = []
     private var isSleeping = false
     private var toastTask: Task<Void, Never>?
@@ -127,7 +128,7 @@ public final class AppState {
             let remaining = targets.filter(isCurrent)
             let failed = remaining.count { failedIDs.contains($0.node.id) }
             for target in remaining where !failedIDs.contains(target.node.id) {
-                reconnectWaitingStream(for: target.node)
+                reconnectIdleStream(for: target.node)
             }
             guard !remaining.isEmpty else { return }
             if failed == 0 {
@@ -149,7 +150,7 @@ public final class AppState {
             guard isCurrent(target) else { return }
             refreshingNodeIDs.remove(node.id)
             if succeeded {
-                reconnectWaitingStream(for: node)
+                reconnectIdleStream(for: node)
                 showToast("已刷新 \(node.name)")
             } else {
                 showToast("\(node.name) 刷新失败", isError: true)
@@ -160,6 +161,18 @@ public final class AppState {
     public func shutdown() async {
         cancelAllTasks()
         await client.stopAllTunnels()
+    }
+
+    /// For app termination, which does not wait for async work. The task is detached because the
+    /// main actor is blocked here.
+    public func shutdownAndWait() {
+        cancelAllTasks()
+        let done = DispatchSemaphore(value: 0)
+        Task.detached { [client] in
+            await client.stopAllTunnels()
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 1.5)
     }
 
     // MARK: - Node & Settings Management
@@ -177,7 +190,10 @@ public final class AppState {
         }
 
         if let idx = nodes.firstIndex(where: { $0.id == updated.id }) {
+            let connectionChanged = nodes[idx].connection != updated.connection
             nodes[idx] = updated
+            // The old values and history may describe another machine.
+            if connectionChanged { runtimeStates[updated.id] = NodeRuntimeState() }
         } else {
             nodes.append(updated)
             runtimeStates[updated.id] = NodeRuntimeState()
@@ -190,6 +206,10 @@ public final class AppState {
         nodeRevisions[updated.id, default: 0] += 1
         refreshingNodeIDs.remove(updated.id)
         restartMonitor(for: updated)
+        // A changed SSH address replaces its own tunnel, but nothing else ends one no longer in use.
+        if !updated.isEnabled || !updated.connection.usesSSHTunnel {
+            Task { await client.stopTunnel(for: updated.id) }
+        }
     }
 
     public func deleteNode(id: UUID) {
@@ -247,7 +267,10 @@ public final class AppState {
 
     public func openSSH(for node: NodeConfig) {
         // Repeated clicks while macOS asks for permission must not open several windows afterwards.
-        guard openingSSHNodeIDs.insert(node.id).inserted else { return }
+        guard openingSSHNodeIDs.insert(node.id).inserted else {
+            showToast("正在等待 \(activeTerminal.title) 响应，请检查是否有授权提示")
+            return
+        }
         updateActiveTerminal()
         let terminal = activeTerminal
         Task {
@@ -316,8 +339,8 @@ public final class AppState {
         }
     }
 
-    private func reconnectWaitingStream(for node: NodeConfig) {
-        guard waitingStreamIDs.contains(node.id) else { return }
+    private func reconnectIdleStream(for node: NodeConfig) {
+        guard streamTasks[node.id] != nil, !liveStreamIDs.contains(node.id) else { return }
         restartMonitor(for: node)
     }
 
@@ -344,14 +367,12 @@ public final class AppState {
                 }
                 // Also wait after a stream that ended normally, or a server that closes every
                 // connection would be hit in a tight loop. Received data resets the delay.
+                // Once cancelled, the live state belongs to the monitor that replaced this one.
                 if Task.isCancelled { break }
+                self.liveStreamIDs.remove(node.id)
                 let delay = self.streamRetryDelays[node.id] ?? 1
                 self.streamRetryDelays[node.id] = min(delay * 2, 30)
-                self.waitingStreamIDs.insert(node.id)
                 try? await Task.sleep(for: .seconds(delay))
-                // Once cancelled, the waiting state belongs to the monitor that replaced this one.
-                if Task.isCancelled { break }
-                self.waitingStreamIDs.remove(node.id)
             }
         }
     }
@@ -415,6 +436,7 @@ public final class AppState {
         guard isCurrent(target) else { return }
         let node = target.node
         streamRetryDelays.removeValue(forKey: node.id)
+        liveStreamIDs.insert(node.id)
         switch message {
         case .bootstrap(let boot, let rttMs):
             var state = runtimeStates[node.id] ?? NodeRuntimeState()
@@ -498,7 +520,7 @@ public final class AppState {
         streamTasks.removeValue(forKey: nodeID)?.cancel()
         pollTasks.removeValue(forKey: nodeID)?.cancel()
         streamRetryDelays.removeValue(forKey: nodeID)
-        waitingStreamIDs.remove(nodeID)
+        liveStreamIDs.remove(nodeID)
     }
 
     private func cancelAllTasks() {
@@ -507,7 +529,7 @@ public final class AppState {
         streamTasks.removeAll()
         pollTasks.removeAll()
         streamRetryDelays.removeAll()
-        waitingStreamIDs.removeAll()
+        liveStreamIDs.removeAll()
     }
 
     private func applyLaunchAtLogin(_ enabled: Bool) {

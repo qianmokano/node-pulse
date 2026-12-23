@@ -55,6 +55,11 @@ public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
         }
     }
 
+    public var usesSSHTunnel: Bool {
+        if case .sshTunnel = self { return true }
+        return false
+    }
+
     public var allowsInsecureTLS: Bool {
         if case .direct(_, let allow) = self {
             return allow

@@ -67,9 +67,14 @@ struct AppStateTests {
             .appendingPathComponent("protocol/fixtures/\(name)"))
     }
 
-    private func makeState() -> AppState {
+    private func makeState(client: NodeStreamClient = NodeStreamClient()) -> AppState {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
-        return AppState(configStore: ConfigStore(baseDirectory: directory), tokenStore: MemoryTokenStore())
+        let state = AppState(
+            configStore: ConfigStore(baseDirectory: directory), tokenStore: MemoryTokenStore(), client: client
+        )
+        // Notifications crash in a test host that is not an app.
+        state.updateSettings { $0.alertsEnabled = false }
+        return state
     }
 
     private func waitUntil(_ condition: () async -> Bool) async throws {
@@ -125,5 +130,63 @@ struct AppStateTests {
         #expect(await server.counts["/v1/stream"] == 3)
         await state.shutdown()
         await server.stop()
+    }
+
+    @Test("A successful refresh replaces a stream that is stuck connecting")
+    func stuckStream() async throws {
+        let snapshot = try fixture("snapshot-macos.json")
+        let server = try LocalServer { path, _ in
+            path == "/v1/snapshot" ? .init(body: snapshot) : .init(delay: .seconds(20))
+        }
+        let state = makeState()
+        let node = NodeConfig(name: "n", connection: try await server.start())
+        state.setPopoverVisible(true)
+        state.upsertNode(node, token: nil)
+        try await waitUntil { await server.counts["/v1/stream"] == 1 }
+        state.refreshNow(node: node)
+        try await waitUntil { await server.counts["/v1/stream"] == 2 }
+        await state.shutdown()
+        await server.stop()
+    }
+
+    @Test("Changing the address clears the old machine's values, while renaming keeps them")
+    func editClearsValues() async throws {
+        let summary = try fixture("summary.json")
+        let server = try LocalServer { _, _ in .init(body: summary) }
+        let state = makeState()
+        var node = NodeConfig(name: "n", connection: try await server.start())
+        state.upsertNode(node, token: nil)
+        try await waitUntil { state.runtimeStates[node.id]?.status == .online }
+
+        node.name = "renamed"
+        state.upsertNode(node, token: nil)
+        #expect(state.runtimeStates[node.id]?.summary != nil)
+
+        node.connection = .direct(baseURL: "http://127.0.0.1:1", allowInsecureTLS: false)
+        state.upsertNode(node, token: nil)
+        #expect(state.runtimeStates[node.id] == NodeRuntimeState())
+        await state.shutdown()
+        await server.stop()
+    }
+
+    @Test("Tunnels end when the node stops using SSH and when the app quits", arguments: [false, true])
+    func tunnelCleanup(quits: Bool) async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let state = makeState(client: NodeStreamClient(tunnelManager: SSHTunnelManager(sshExecutable: ssh)))
+        var node = NodeConfig(name: "n", connection: .sshTunnel(sshHost: "silent", remotePort: 9199))
+        state.upsertNode(node, token: nil)
+        try await waitUntil { !fakeSSHProcessIDs(ssh).isEmpty }
+        let pid = try #require(fakeSSHProcessIDs(ssh).first)
+        #expect(kill(pid, 0) == 0)
+
+        if quits {
+            state.shutdownAndWait()
+        } else {
+            node.connection = .direct(baseURL: "http://127.0.0.1:1", allowInsecureTLS: false)
+            state.upsertNode(node, token: nil)
+        }
+        try await waitUntil { kill(pid, 0) != 0 }
+        await state.shutdown()
     }
 }

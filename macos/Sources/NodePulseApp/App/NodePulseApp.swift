@@ -5,13 +5,12 @@ import UserNotifications
 @main
 struct NodePulseApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var appState = AppState()
+    private var appState: AppState { appDelegate.appState }
 
     var body: some Scene {
         MenuBarExtra {
             PopoverRootView(appState: appState)
                 .onAppear {
-                    appDelegate.appState = appState
                     appState.setPopoverVisible(true)
                 }
                 .onDisappear {
@@ -30,7 +29,8 @@ struct NodePulseApp: App {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    weak var appState: AppState?
+    /// Owned here so that quitting stops the tunnels even if the panel was never opened.
+    let appState = AppState()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Bundle.main.bundleIdentifier != nil {
@@ -39,12 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        guard let state = appState else { return }
-        let sem = DispatchSemaphore(value: 0)
-        Task {
-            await state.shutdown()
-            sem.signal()
-        }
-        _ = sem.wait(timeout: .now() + 1.5)
+        appState.shutdownAndWait()
     }
 }

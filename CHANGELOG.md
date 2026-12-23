@@ -21,6 +21,12 @@ The agent and the app are versioned separately.
 - Live values now resume right after a successful retry, instead of up to 30 seconds later.
 - Fixed constant reconnecting when the address answers with something other than node data.
 - Fixed false offline states while an SSH tunnel is still starting.
+- SSH nodes that take longer than 20 seconds to connect can now come online.
+- Fixed a false SSH timeout after the Mac wakes from sleep.
+- Fixed SSH tunnels left running after quitting, disabling a node, or switching it away from SSH.
+- Changing a node's address now clears the values and chart of the old machine.
+- Fixed a node going offline again after a successful retry while its live connection was stuck.
+- Clicking SSH again while the terminal has not responded now says what it is waiting for.
 - The app no longer freezes while the terminal opens or macOS asks for automation permission.
 - An invalid SSH host now offers to edit the address.
 - The load bar now accounts for the number of CPU cores.

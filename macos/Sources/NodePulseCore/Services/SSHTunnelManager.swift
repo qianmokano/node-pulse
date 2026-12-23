@@ -5,6 +5,7 @@ public enum SSHTunnelError: Error, LocalizedError, Sendable {
     case invalidTarget(String)
     case noFreeLocalPort
     case startupFailed(String)
+    case stillConnecting
 
     public var errorDescription: String? {
         switch self {
@@ -14,19 +15,33 @@ public enum SSHTunnelError: Error, LocalizedError, Sendable {
             return "无法分配本地转发端口"
         case .startupFailed(let detail):
             return "SSH 隧道建立失败：\(detail)"
+        case .stillConnecting:
+            return "SSH 连接较慢，仍在尝试"
         }
     }
 }
 
 /// Manages local `ssh -N -L` forwarding processes for non-Tailscale remote agents.
 public actor SSHTunnelManager {
-    private struct ActiveTunnel {
+    /// Shared by every caller waiting for the same ssh process.
+    private final class ActiveTunnel {
         let sshHost: String
         let remotePort: Int
         let localPort: UInt16
         let process: Process
-        /// Shared by every caller, so none gets the URL before the port accepts connections.
-        let startup: Task<Void, any Error>
+        let stderrPipe: Pipe
+        let startedAt = SuspendingClock.now
+        var isReady = false
+        /// Kept because ssh's error output can be read only once.
+        var failure: String?
+
+        init(sshHost: String, remotePort: Int, localPort: UInt16, process: Process, stderrPipe: Pipe) {
+            self.sshHost = sshHost
+            self.remotePort = remotePort
+            self.localPort = localPort
+            self.process = process
+            self.stderrPipe = stderrPipe
+        }
 
         var url: URL { URL(string: "http://127.0.0.1:\(localPort)")! }
     }
@@ -34,15 +49,20 @@ public actor SSHTunnelManager {
     private var tunnels: [UUID: ActiveTunnel] = [:]
 
     private let sshExecutable: URL
-    private let startupTimeout: Duration
+    private let waitTimeout: Duration
+    private let startupLimit: Duration
 
-    /// The timeout is longer than ssh's own `ConnectTimeout`, which does not cover authentication.
+    /// A caller gives up after `waitTimeout`, but ssh keeps connecting so that a later call can use it.
+    /// `ConnectTimeout` applies to each address and jump host, so slow hosts can need longer than one wait.
+    /// `startupLimit` ends an ssh process that hangs, since `ConnectTimeout` does not cover authentication.
     public init(
         sshExecutable: URL = URL(fileURLWithPath: "/usr/bin/ssh"),
-        startupTimeout: Duration = .seconds(20)
+        waitTimeout: Duration = .seconds(20),
+        startupLimit: Duration = .seconds(90)
     ) {
         self.sshExecutable = sshExecutable
-        self.startupTimeout = startupTimeout
+        self.waitTimeout = waitTimeout
+        self.startupLimit = startupLimit
     }
 
     public func ensureTunnel(nodeID: UUID, sshHost: String, remotePort: Int) async throws -> URL {
@@ -55,10 +75,12 @@ public actor SSHTunnelManager {
            existing.sshHost == trimmedHost,
            existing.remotePort == remotePort,
            existing.process.isRunning {
-            try await existing.startup.value
+            try await waitUntilReady(existing, nodeID: nodeID)
             return existing.url
         }
 
+        // A cancelled request must not start a tunnel for an address that was just edited away.
+        try Task.checkCancellation()
         stopTunnel(nodeID: nodeID)
 
         guard let localPort = findFreeLoopbackPort() else {
@@ -94,43 +116,51 @@ public actor SSHTunnelManager {
             remotePort: remotePort,
             localPort: localPort,
             process: process,
-            startup: Task {
-                try await waitUntilListening(
-                    nodeID: nodeID, process: process, stderrPipe: stderrPipe, localPort: localPort
-                )
-            }
+            stderrPipe: stderrPipe
         )
         tunnels[nodeID] = tunnel
-        try await tunnel.startup.value
+        try await waitUntilReady(tunnel, nodeID: nodeID)
         return tunnel.url
     }
 
-    private func waitUntilListening(
-        nodeID: UUID, process: Process, stderrPipe: Pipe, localPort: UInt16
-    ) async throws {
-        let deadline = ContinuousClock.now + startupTimeout
-        while ContinuousClock.now < deadline {
-            if !process.isRunning {
-                let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-                let errText = String(data: errData, encoding: .utf8)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? "ssh exited"
-                forget(process, nodeID: nodeID)
-                throw SSHTunnelError.startupFailed(errText)
+    private func waitUntilReady(_ tunnel: ActiveTunnel, nodeID: UUID) async throws {
+        // This clock stops while the Mac sleeps, so waking up does not look like a timeout.
+        let deadline = SuspendingClock.now + waitTimeout
+        while true {
+            if !tunnel.process.isRunning {
+                forget(tunnel, nodeID: nodeID)
+                throw SSHTunnelError.startupFailed(failureText(of: tunnel))
             }
-            if isLocalPortListening(port: localPort) {
+            if tunnel.isReady { return }
+            if isLocalPortListening(port: tunnel.localPort) {
+                tunnel.isReady = true
                 return
+            }
+            if SuspendingClock.now >= tunnel.startedAt + startupLimit {
+                forget(tunnel, nodeID: nodeID)
+                tunnel.failure = "连接超时"
+                tunnel.process.terminate()
+                throw SSHTunnelError.startupFailed("连接超时")
+            }
+            if SuspendingClock.now >= deadline {
+                throw SSHTunnelError.stillConnecting
             }
             try await Task.sleep(for: .milliseconds(100))
         }
+    }
 
-        forget(process, nodeID: nodeID)
-        process.terminate()
-        throw SSHTunnelError.startupFailed("连接超时")
+    private func failureText(of tunnel: ActiveTunnel) -> String {
+        if let failure = tunnel.failure { return failure }
+        let data = tunnel.stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let failure = text.isEmpty ? "ssh 已退出" : text
+        tunnel.failure = failure
+        return failure
     }
 
     /// The node may already have a newer tunnel, which must stay tracked.
-    private func forget(_ process: Process, nodeID: UUID) {
-        guard tunnels[nodeID]?.process === process else { return }
+    private func forget(_ tunnel: ActiveTunnel, nodeID: UUID) {
+        guard tunnels[nodeID] === tunnel else { return }
         tunnels.removeValue(forKey: nodeID)
     }
 
