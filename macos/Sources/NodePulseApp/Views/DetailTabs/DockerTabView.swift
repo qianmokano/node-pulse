@@ -27,7 +27,7 @@ struct DockerTabView: View {
                 .pulseCardSurface(cornerMinimum: 14)
             } else {
                 HStack(spacing: 6) {
-                    PulseTagPill(text: "运行 \(docker.runningCount)", tint: .green)
+                    PulseTagPill(text: "运行 \(docker.runningCount)", tint: .secondary)
                     PulseTagPill(text: "停止 \(docker.stoppedCount)", tint: .secondary)
                     if docker.unhealthyCount > 0 {
                         PulseTagPill(text: "异常 \(docker.unhealthyCount)", tint: .red)
@@ -45,56 +45,58 @@ struct DockerTabView: View {
                     ContentUnavailableView("无匹配容器", systemImage: "tray")
                         .padding(.vertical, 16)
                 } else {
-                    ForEach(filteredContainers) { container in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(containerColor(container))
-                                    .frame(width: 7.5, height: 7.5)
-                                Text(container.name)
-                                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                                    .lineLimit(1)
-                                Spacer()
-                                if let health = container.health {
-                                    PulseTagPill(
-                                        text: health,
-                                        tint: health == "healthy" ? .green : .red
-                                    )
-                                }
-                            }
-
-                            Text("\(container.image) · \(container.statusText)")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-
-                            if container.state == "running",
-                               (container.cpuPercent != nil || container.memoryUsedBytes != nil) {
-                                HStack(spacing: 12) {
-                                    if let cpu = container.cpuPercent {
-                                        Label(String(format: "CPU %.1f%%", cpu), systemImage: "cpu")
-                                    }
-                                    if let mem = container.memoryUsedBytes {
-                                        if let lim = container.memoryLimitBytes, lim > 0 {
-                                            Label("RAM \(MetricFormatting.bytes(mem)) / \(MetricFormatting.bytes(lim))", systemImage: "memorychip")
-                                        } else {
-                                            Label("RAM \(MetricFormatting.bytes(mem))", systemImage: "memorychip")
-                                        }
-                                    }
-                                    Spacer()
-                                }
-                                .font(.system(size: 10, weight: .medium))
-                                .monospacedDigit()
-                                .contentTransition(.numericText())
-                                .foregroundStyle(.primary.opacity(0.86))
-                            }
-                        }
-                        .padding(10)
-                        .pulseCardSurface(isOffline: container.health == "unhealthy", cornerMinimum: 13)
-                    }
+                    PulseListCard(items: filteredContainers, row: containerRow)
                 }
             }
         }
+    }
+
+    private func containerRow(_ container: DockerContainer) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(containerColor(container))
+                .frame(width: 7.5, height: 7.5)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(container.name)
+                        .font(.pulse(.body, weight: .semibold, design: .rounded))
+                        .lineLimit(1)
+                    if let health = container.health, health != "healthy" {
+                        PulseTagPill(text: health, tint: health == "unhealthy" ? .red : .secondary)
+                    }
+                }
+                Text("\(container.image) · \(container.statusText)")
+                    .font(.pulse(.caption))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if container.state == "running" {
+                VStack(alignment: .trailing, spacing: 2) {
+                    if let cpu = container.cpuPercent {
+                        Text(String(format: "%.1f%%", cpu))
+                            .font(.pulse(.body, weight: .bold, design: .rounded))
+                    }
+                    if let memory = container.memoryUsedBytes {
+                        Text(MetricFormatting.bytes(memory))
+                            .font(.pulse(.caption, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .fixedSize()
+            }
+        }
+        .help(containerHelp(container))
+    }
+
+    private func containerHelp(_ container: DockerContainer) -> String {
+        var lines = [container.name, container.image, container.statusText]
+        if let used = container.memoryUsedBytes, let limit = container.memoryLimitBytes, limit > 0 {
+            lines.append("内存 \(MetricFormatting.bytes(used)) / \(MetricFormatting.bytes(limit))")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func containerColor(_ c: DockerContainer) -> Color {

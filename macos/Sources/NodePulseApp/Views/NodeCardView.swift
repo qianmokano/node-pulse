@@ -12,19 +12,22 @@ struct NodeCardView: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
 
+    @Environment(\.alertThresholds) private var thresholds
     @State private var isHovered = false
 
-    private var isOffline: Bool {
-        if case .offline = state.status { return true }
-        return false
-    }
+    private var isOffline: Bool { state.offlineReason != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             topRow
             if let summary = state.effectiveSummary {
                 metricsGrid(summary: summary)
-                bottomMetadataRow(summary: summary)
+                    .staleData(isOffline)
+                if let reason = state.offlineReason {
+                    offlineRow(reason: reason)
+                } else {
+                    bottomMetadataRow(summary: summary)
+                }
             } else {
                 statusPlaceholderRow
             }
@@ -47,7 +50,7 @@ struct NodeCardView: View {
                 action: onTogglePin
             )
             Divider()
-            Button("删除节点", systemImage: "trash", role: .destructive, action: onDelete)
+            Button("删除节点…", systemImage: "trash", role: .destructive, action: onDelete)
         }
     }
 
@@ -59,16 +62,16 @@ struct NodeCardView: View {
             )
 
             Text(node.name)
-                .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                .font(.pulse(.title, weight: .semibold, design: .rounded))
                 .lineLimit(1)
 
             if node.isPinnedInMenuBar {
                 Image(systemName: "pin.fill")
                     .font(.system(size: 9))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.secondary)
             }
 
-            PulseTagPill(text: node.connection.badgeLabel, tint: .accentColor, prominent: true)
+            PulseTagPill(text: node.connection.badgeLabel, tint: .secondary)
 
             if let os = state.effectiveSummary?.os {
                 PulseTagPill(text: os == "macos" ? "macOS" : os.capitalized, tint: .secondary)
@@ -78,7 +81,7 @@ struct NodeCardView: View {
 
             if let rtt = state.rttMs, state.status.isOnline {
                 Text("\(rtt)ms")
-                    .font(.system(size: 10, weight: .medium, design: .rounded))
+                    .font(.pulse(.caption, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .foregroundStyle(.secondary)
@@ -86,7 +89,7 @@ struct NodeCardView: View {
 
             Button(action: onSSH) {
                 Label("SSH", systemImage: "terminal")
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.pulse(.caption, weight: .semibold))
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.capsule)
@@ -104,30 +107,50 @@ struct NodeCardView: View {
         HStack(spacing: 12) {
             VStack(spacing: 7) {
                 HStack(spacing: 10) {
-                    MetricBarView(label: "CPU", percent: summary.cpuPercent)
-                    MetricBarView(label: "RAM", percent: summary.memoryPercent)
+                    MetricBarView(label: "CPU", percent: summary.cpuPercent, alertAt: thresholds.cpu)
+                    MetricBarView(label: "内存", percent: summary.memoryPercent)
                 }
                 HStack(spacing: 10) {
                     if let gpu = summary.gpuPercent {
                         MetricBarView(label: "GPU", percent: gpu)
                     } else {
                         MetricBarView(
-                            label: "Load",
-                            percent: min(summary.load1 * 20, 100),
+                            label: "负载",
+                            percent: state.loadPercent,
                             detail: String(format: "%.2f", summary.load1)
                         )
                     }
-                    MetricBarView(label: "DSK", percent: summary.maxDiskPercent)
+                    MetricBarView(label: "磁盘", percent: summary.maxDiskPercent, alertAt: thresholds.disk)
                 }
             }
 
-            SparklineView(
-                points: state.history,
-                valueKeyPath: \.cpuPercent,
-                tint: PulseMetrics.thresholdColor(for: summary.cpuPercent),
-                height: 38
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text("CPU 趋势")
+                    .font(.pulse(.caption, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                SparklineView(
+                    points: state.history,
+                    valueKeyPath: \.cpuPercent,
+                    tint: PulseMetrics.thresholdColor(for: summary.cpuPercent, alertAt: thresholds.cpu),
+                    height: 34,
+                    fitsToPeak: true
+                )
+            }
             .frame(width: 72)
+            .help("近期 CPU 占用，纵轴按峰值缩放")
+        }
+    }
+
+    private func offlineRow(reason: String) -> some View {
+        HStack(spacing: 6) {
+            OfflineNoticeView(reason: reason, lastUpdated: state.lastUpdated)
+            Spacer(minLength: 4)
+            if reason.contains("Token") {
+                Button("配置 Token", action: onEdit)
+                    .buttonStyle(.glassProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.mini)
+            }
         }
     }
 
@@ -135,7 +158,7 @@ struct NodeCardView: View {
         HStack(spacing: 9) {
             if let temp = summary.cpuTempC {
                 Label(String(format: "%.0f°C", temp), systemImage: "thermometer.medium")
-                    .foregroundStyle(temp >= 80 ? .orange : .secondary)
+                    .foregroundStyle(PulseMetrics.temperatureColor(for: temp) ?? .secondary)
             }
             if let power = summary.systemPowerWatts ?? summary.socPowerWatts {
                 Label(String(format: "%.1fW", power), systemImage: "bolt.fill")
@@ -143,14 +166,21 @@ struct NodeCardView: View {
             if summary.dockerTotal > 0 {
                 Label("\(summary.dockerRunning)/\(summary.dockerTotal)", systemImage: "shippingbox")
                     .foregroundStyle(summary.dockerUnhealthy > 0 ? .red : .secondary)
+                    .help(dockerHelp(summary))
             }
             Spacer()
             Text("↓\(MetricFormatting.rate(summary.rxBytesPerSec))  ↑\(MetricFormatting.rate(summary.txBytesPerSec))")
                 .monospacedDigit()
                 .contentTransition(.numericText())
         }
-        .font(.system(size: 10, weight: .medium))
+        .font(.pulse(.body, weight: .medium))
+        .lineLimit(1)
         .foregroundStyle(.secondary)
+    }
+
+    private func dockerHelp(_ summary: SummaryResponse) -> String {
+        let base = "Docker：\(summary.dockerTotal) 个容器，\(summary.dockerRunning) 个运行中"
+        return summary.dockerUnhealthy > 0 ? "\(base)，\(summary.dockerUnhealthy) 个异常" : base
     }
 
     private var statusPlaceholderRow: some View {
@@ -162,9 +192,9 @@ struct NodeCardView: View {
                     .symbolEffect(.pulse.byLayer, options: .repeating)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("正在连接…")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.pulse(.body, weight: .medium))
                     Text(node.connection.displayAddress)
-                        .font(.system(size: 10))
+                        .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -177,11 +207,11 @@ struct NodeCardView: View {
                         .background(Color.red.opacity(0.85), in: Circle())
                     VStack(alignment: .leading, spacing: 1) {
                         Text(reason)
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.pulse(.body, weight: .semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Text(node.connection.displayAddress)
-                            .font(.system(size: 10))
+                            .font(.pulse(.caption))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -197,7 +227,7 @@ struct NodeCardView: View {
                 ProgressView()
                     .controlSize(.small)
                 Text("已连接，等待快照…")
-                    .font(.caption)
+                    .font(.pulse(.caption))
                     .foregroundStyle(.secondary)
                 Spacer()
             }

@@ -87,7 +87,7 @@ struct NodeEditorSheet: View {
                         // Grows with the message, then scrolls: ssh errors can span many lines.
                         ScrollView {
                             Text(testStatus)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.pulse(.body, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)

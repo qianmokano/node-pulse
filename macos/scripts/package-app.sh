@@ -24,6 +24,7 @@ mkdir -p "${MACOS_BIN_DIR}" "${RESOURCES_DIR}"
 cp "${BIN_PATH}" "${MACOS_BIN_DIR}/NodePulse"
 chmod 0755 "${MACOS_BIN_DIR}/NodePulse"
 cp "${MACOS_DIR}/Resources/Info.plist.template" "${CONTENTS_DIR}/Info.plist"
+cp "${MACOS_DIR}/Resources/Compiled/Assets.car" "${MACOS_DIR}/Resources/Compiled/AppIcon.icns" "${RESOURCES_DIR}/"
 
 # Set CODESIGN_IDENTITY to a "Developer ID Application" certificate for a build that can be notarized.
 # Without it the app gets an ad hoc signature, which is enough for local use.

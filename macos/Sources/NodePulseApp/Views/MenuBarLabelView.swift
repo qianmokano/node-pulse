@@ -6,9 +6,15 @@ struct MenuBarLabelView: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: iconName)
-                .symbolRenderingMode(.hierarchical)
-                .imageScale(.medium)
+            if appState.overallHealth == .critical {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.hierarchical)
+                    .imageScale(.medium)
+                    .accessibilityLabel("NodePulse 严重告警")
+            } else {
+                Image(nsImage: NodePulseMark.templateImage)
+                    .accessibilityLabel("NodePulse")
+            }
 
             Circle()
                 .fill(statusColor)
@@ -16,19 +22,12 @@ struct MenuBarLabelView: View {
 
             if appState.settings.menuBarDisplayMode == .pinnedSummary,
                let node = appState.pinnedNode,
-               let summary = appState.runtimeStates[node.id]?.effectiveSummary {
-                Text("\(shortName(node.name)) \(Int(summary.cpuPercent.rounded()))%·\(Int(summary.memoryPercent.rounded()))%")
-                    .font(.system(size: 11, weight: .medium, design: .rounded))
+               let text = summaryText(for: node) {
+                Text(text)
+                    .font(.pulse(.body, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
-        }
-    }
-
-    private var iconName: String {
-        switch appState.overallHealth {
-        case .critical: return "exclamationmark.triangle.fill"
-        default: return "server.rack"
         }
     }
 
@@ -39,6 +38,13 @@ struct MenuBarLabelView: View {
         case .warning: return .orange
         case .critical: return .red
         }
+    }
+
+    private func summaryText(for node: NodeConfig) -> String? {
+        guard let state = appState.runtimeStates[node.id] else { return nil }
+        if state.offlineReason != nil { return "\(shortName(node.name)) 离线" }
+        guard let summary = state.effectiveSummary else { return nil }
+        return "\(shortName(node.name)) \(Int(summary.cpuPercent.rounded()))%·\(Int(summary.memoryPercent.rounded()))%"
     }
 
     private func shortName(_ name: String) -> String {

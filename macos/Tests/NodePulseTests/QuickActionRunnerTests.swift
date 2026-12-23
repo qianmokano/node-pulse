@@ -22,15 +22,25 @@ struct QuickActionRunnerTests {
     @Test("Generates iTerm2 AppleScript with properly escaped SSH command")
     func generatesITerm2Script() {
         let script = QuickActionRunner.iTerm2AppleScript(command: "ssh 'mini'")
-        #expect(script.contains("tell application \"iTerm2\""))
+        #expect(script.contains("tell application id \"com.googlecode.iterm2\""))
         #expect(script.contains("create tab with default profile command \"ssh 'mini'\""))
         #expect(script.contains("create window with default profile command \"ssh 'mini'\""))
     }
 
-    @Test("Default settings pick iTerm2 and minimal menu bar")
+    @Test("Maps the system's default app to a supported terminal")
+    func mapsBundleIdentifiers() {
+        #expect(TerminalApp(bundleIdentifier: "com.googlecode.iterm2") == .iTerm2)
+        #expect(TerminalApp(bundleIdentifier: "io.appmakes.otty") == .otty)
+        #expect(TerminalApp(bundleIdentifier: "com.apple.terminal") == .terminal)
+        #expect(TerminalApp(bundleIdentifier: "com.termius.mac") == nil)
+        #expect(QuickActionRunner.resolveTerminal(.system) != .system)
+        #expect(QuickActionRunner.resolveTerminal(.warp) == .warp)
+    }
+
+    @Test("Default settings follow the system terminal and minimal menu bar")
     func defaultsMatchPreferences() {
         let settings = AppSettings()
-        #expect(settings.terminalApp == .iTerm2)
+        #expect(settings.terminalApp == .system)
         #expect(settings.menuBarDisplayMode == .minimal)
     }
 }

@@ -32,7 +32,7 @@ struct AgentInstallSheet: View {
                 Text("生成远端 pulse-agent 安装命令")
                     .font(.headline)
                 Text("默认仅监听本机 Tailscale 地址（100.64.0.0/10），确保内网隔离安全。")
-                    .font(.caption)
+                    .font(.pulse(.caption))
                     .foregroundStyle(.secondary)
             }
 

@@ -9,7 +9,9 @@ struct PopoverRootView: View {
     @State private var editingNode: NodeConfig?
     @State private var showingTailscaleImport = false
     @State private var showingAgentInstaller = false
-    @State private var refreshTrigger = 0
+    @State private var deletingNode: NodeConfig?
+    @State private var headerHeight: CGFloat = 48
+    @State private var cardsHeight: CGFloat?
 
     private var popoverHeight: CGFloat {
         if appState.selectedNodeID != nil {
@@ -18,12 +20,15 @@ struct PopoverRootView: View {
         if appState.nodes.isEmpty {
             return 340
         }
+        if let cardsHeight {
+            return min(580, headerHeight + cardsHeight)
+        }
+        // Used only until the first layout reports the real height.
         let estimatedCardsHeight = appState.nodes.reduce(CGFloat(0)) { acc, node in
             let hasMetrics = appState.runtimeStates[node.id]?.effectiveSummary != nil
             return acc + (hasMetrics ? 132 : 104)
         }
-        let chromeAndPadding: CGFloat = 122
-        return min(580, max(240, estimatedCardsHeight + chromeAndPadding))
+        return min(580, headerHeight + estimatedCardsHeight + 12)
     }
 
     var body: some View {
@@ -53,15 +58,15 @@ struct PopoverRootView: View {
 
             if let toast = appState.toastMessage {
                 HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                    Image(systemName: appState.toastIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(appState.toastIsError ? .orange : .green)
                     Text(toast)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.pulse(.body, weight: .medium))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .glassEffect(.regular.interactive(), in: .capsule)
-                .padding(.bottom, 54)
+                .padding(.bottom, 14)
                 .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
@@ -69,6 +74,10 @@ struct PopoverRootView: View {
         .frame(width: 416, height: popoverHeight)
         .animation(.snappy(duration: 0.24), value: popoverHeight)
         .containerShape(.rect(cornerRadius: 22))
+        .environment(\.alertThresholds, AlertThresholds(
+            cpu: appState.settings.cpuAlertThreshold,
+            disk: appState.settings.diskAlertThreshold
+        ))
         .sheet(isPresented: $showingAddSheet) {
             NodeEditorSheet(appState: appState, existingNode: nil)
         }
@@ -81,6 +90,7 @@ struct PopoverRootView: View {
         .sheet(isPresented: $showingAgentInstaller) {
             AgentInstallSheet()
         }
+        .nodeDeletionAlert(node: $deletingNode) { appState.deleteNode(id: $0.id) }
     }
 
     private var nodeListScreen: some View {
@@ -89,12 +99,12 @@ struct PopoverRootView: View {
                 emptyStateView
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 10) {
+                    VStack(spacing: 10) {
                         ForEach(appState.nodes) { node in
                             NodeCardView(
                                 node: node,
                                 state: appState.runtimeStates[node.id] ?? NodeRuntimeState(),
-                                terminalName: appState.settings.terminalApp.rawValue,
+                                terminalName: appState.activeTerminal.title,
                                 onSelect: {
                                     withAnimation(.snappy(duration: 0.24)) {
                                         appState.selectedNodeID = node.id
@@ -104,32 +114,33 @@ struct PopoverRootView: View {
                                 onCopyIP: { appState.copyAddress(for: node) },
                                 onTogglePin: { appState.togglePin(nodeID: node.id) },
                                 onEdit: { editingNode = node },
-                                onDelete: { appState.deleteNode(id: node.id) }
+                                onDelete: { deletingNode = node }
                             )
                         }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.top, 4)
+                    .padding(.bottom, 14)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardsHeight = $0 }
                 }
+                .scrollBounceBehavior(.basedOnSize)
                 .scrollEdgeEffectStyle(.soft, for: .all)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             floatingHeaderBar
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            floatingFooterBar
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         }
     }
 
     private var floatingHeaderBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: "server.rack")
-                    .font(.system(size: 13.5, weight: .semibold))
+                Image(nsImage: NodePulseMark.templateImage)
                     .foregroundStyle(.primary)
+                    .accessibilityHidden(true)
                 Text("NodePulse")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.pulse(.title, weight: .semibold, design: .rounded))
             }
 
             if !appState.enabledNodes.isEmpty {
@@ -140,7 +151,7 @@ struct PopoverRootView: View {
                         .fill(tint)
                         .frame(width: 6.5, height: 6.5)
                     Text("\(appState.onlineCount)/\(appState.enabledNodes.count) 在线")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.pulse(.caption, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }
@@ -154,18 +165,18 @@ struct PopoverRootView: View {
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
                     Button {
-                        refreshTrigger += 1
                         appState.refreshAllNow()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 12, weight: .semibold))
-                            .symbolEffect(.bounce, value: refreshTrigger)
+                            .symbolEffect(.rotate, options: .repeating, isActive: appState.isRefreshing)
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
                     .keyboardShortcut("r", modifiers: .command)
+                    .disabled(appState.isRefreshing || appState.enabledNodes.isEmpty)
                     .help("立即刷新全部节点 (⌘R)")
 
                     Menu {
@@ -185,64 +196,42 @@ struct PopoverRootView: View {
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
-                    .menuStyle(.borderlessButton)
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .glassEffect(.regular.interactive(), in: .circle)
                     .help("添加或导入远端节点")
 
-                    Button {
-                        NSApp.activate(ignoringOtherApps: true)
-                        openSettings()
+                    Menu {
+                        Button("设置…", systemImage: "gearshape") {
+                            NSApp.activate(ignoringOtherApps: true)
+                            openSettings()
+                        }
+                        .keyboardShortcut(",", modifiers: .command)
+                        Divider()
+                        Button("退出 NodePulse", systemImage: "power") {
+                            NSApplication.shared.terminate(nil)
+                        }
+                        .keyboardShortcut("q", modifiers: .command)
                     } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
+                    .menuStyle(.button)
                     .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
                     .glassEffect(.regular.interactive(), in: .circle)
-                    .help("打开设置 (⌘,)")
+                    .help("设置与退出")
                 }
             }
         }
         .padding(.horizontal, 14)
         .padding(.top, 12)
         .padding(.bottom, 8)
-    }
-
-    private var floatingFooterBar: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                HStack(spacing: 5) {
-                    Image(systemName: "terminal")
-                        .font(.system(size: 10.5, weight: .medium))
-                    Text(appState.settings.terminalApp.rawValue)
-                        .font(.system(size: 11, weight: .medium))
-                }
-                .foregroundStyle(.primary.opacity(0.8))
-                .padding(.horizontal, 11)
-                .frame(height: 26)
-                .glassEffect(.regular, in: .capsule)
-
-                Spacer()
-
-                Button {
-                    NSApplication.shared.terminate(nil)
-                } label: {
-                    Text("退出")
-                        .font(.system(size: 11, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .frame(height: 26)
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 6)
-        .padding(.bottom, 12)
     }
 
     private var emptyStateView: some View {
@@ -273,7 +262,7 @@ struct PopoverRootView: View {
                 showingAgentInstaller = true
             }
             .buttonStyle(.link)
-            .font(.caption)
+            .font(.pulse(.caption))
             .padding(.top, 4)
         }
         .padding(.horizontal, 20)

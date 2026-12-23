@@ -29,6 +29,11 @@ together:
 - `agent/src/model.rs`
 - `macos/Sources/NodePulseCore/Models/TelemetrySnapshot.swift`
 
+## Changing the app icon
+
+Edit `macos/Resources/AppIcon.icon` in Icon Composer, run `macos/scripts/build-icon.sh`, and commit the
+updated files in `macos/Resources/Compiled/`. If the shape changes, update `NodePulseMark.swift` too.
+
 ## Pull requests
 
 - Keep each pull request to one topic, and add a test for bug fixes where possible.

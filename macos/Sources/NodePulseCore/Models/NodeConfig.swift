@@ -64,13 +64,40 @@ public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
 }
 
 public enum TerminalApp: String, Codable, Sendable, CaseIterable, Identifiable {
+    case system = "system"
     case iTerm2 = "iTerm2"
     case terminal = "Terminal"
+    case otty = "Otty"
     case ghostty = "Ghostty"
     case warp = "Warp"
     case wezterm = "WezTerm"
 
     public var id: String { rawValue }
+
+    public var title: String {
+        self == .system ? "跟随系统默认" : rawValue
+    }
+
+    /// Nil for `.system`, which stands for whichever app the user made the default.
+    public var bundleIdentifier: String? {
+        switch self {
+        case .system: return nil
+        case .iTerm2: return "com.googlecode.iterm2"
+        case .terminal: return "com.apple.Terminal"
+        case .otty: return "io.appmakes.otty"
+        case .ghostty: return "com.mitchellh.ghostty"
+        case .warp: return "dev.warp.Warp-Stable"
+        case .wezterm: return "com.github.wez.wezterm"
+        }
+    }
+
+    public init?(bundleIdentifier: String) {
+        let match = Self.allCases.first {
+            $0.bundleIdentifier?.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
+        }
+        guard let match else { return nil }
+        self = match
+    }
 }
 
 public enum MenuBarDisplayMode: String, Codable, Sendable, CaseIterable, Identifiable {
@@ -135,7 +162,7 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var launchAtLogin: Bool
 
     public init(
-        terminalApp: TerminalApp = .iTerm2,
+        terminalApp: TerminalApp = .system,
         menuBarDisplayMode: MenuBarDisplayMode = .minimal,
         backgroundPollSeconds: Double = 20,
         pinnedPollSeconds: Double = 5,
@@ -176,10 +203,25 @@ public struct NodeRuntimeState: Sendable, Equatable {
     public var summary: SummaryResponse?
     public var history: [HistoryPoint] = []
     public var lastUpdated: Date?
+    /// Background polls refresh only the summary, so the snapshot can be older than `lastUpdated`.
+    public var snapshotUpdated: Date?
 
     public init() {}
 
+    /// Every update writes `summary`, while `snapshot` stops changing once the panel closes.
     public var effectiveSummary: SummaryResponse? {
-        snapshot?.toSummary() ?? summary
+        summary ?? snapshot?.toSummary()
+    }
+
+    public var offlineReason: String? {
+        if case .offline(let reason) = status { return reason }
+        return nil
+    }
+
+    /// 1-minute load relative to the core count; nil until a snapshot has reported the cores.
+    public var loadPercent: Double? {
+        guard let load = effectiveSummary?.load1,
+              let cores = snapshot?.host.cpuCoresLogical, cores > 0 else { return nil }
+        return load / Double(cores) * 100
     }
 }

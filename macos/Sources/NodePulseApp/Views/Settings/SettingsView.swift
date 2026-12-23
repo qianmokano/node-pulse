@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var appState: AppState
     @State private var editingNode: NodeConfig?
+    @State private var deletingNode: NodeConfig?
     @State private var showingNewNode = false
     @State private var showingTailscaleImport = false
     @State private var showingAgentInstaller = false
@@ -30,6 +31,7 @@ struct SettingsView: View {
         .sheet(isPresented: $showingAgentInstaller) {
             AgentInstallSheet()
         }
+        .nodeDeletionAlert(node: $deletingNode) { appState.deleteNode(id: $0.id) }
     }
 
     private var nodesTab: some View {
@@ -53,16 +55,16 @@ struct SettingsView: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(node.name)
-                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                        PulseTagPill(text: node.connection.badgeLabel, tint: .accentColor)
+                                            .font(.pulse(.title, weight: .semibold, design: .rounded))
+                                        PulseTagPill(text: node.connection.badgeLabel, tint: .secondary)
                                         if node.isPinnedInMenuBar {
                                             Image(systemName: "pin.fill")
                                                 .font(.caption2)
-                                                .foregroundStyle(.orange)
+                                                .foregroundStyle(.secondary)
                                         }
                                     }
                                     Text(node.connection.displayAddress)
-                                        .font(.caption)
+                                        .font(.pulse(.caption))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -76,7 +78,7 @@ struct SettingsView: View {
                                         .controlSize(.small)
 
                                         Button(role: .destructive) {
-                                            appState.deleteNode(id: node.id)
+                                            deletingNode = node
                                         } label: {
                                             Image(systemName: "trash")
                                                 .frame(width: 22, height: 22)
@@ -149,7 +151,8 @@ struct SettingsView: View {
                     set: { val in appState.updateSettings { $0.terminalApp = val } }
                 )) {
                     ForEach(TerminalApp.allCases) { term in
-                        Text(term.rawValue).tag(term)
+                        Text(term == .system ? "\(term.title)（\(QuickActionRunner.resolveTerminal(.system).title)）" : term.title)
+                            .tag(term)
                     }
                 }
 

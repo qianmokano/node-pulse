@@ -18,7 +18,7 @@ struct TailscaleImportSheet: View {
                 VStack(spacing: 10) {
                     ProgressView()
                     Text("正在探测本机 Tailscale 节点…")
-                        .font(.caption)
+                        .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -48,14 +48,14 @@ struct TailscaleImportSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
                                         Text(peer.hostName)
-                                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                            .font(.pulse(.title, weight: .semibold, design: .rounded))
                                         if peer.isSelf {
                                             PulseTagPill(text: "本机", tint: .accentColor)
                                         }
                                         PulseTagPill(text: peer.os, tint: .secondary)
                                     }
                                     Text(peer.preferredAddress)
-                                        .font(.caption)
+                                        .font(.pulse(.caption))
                                         .foregroundStyle(.secondary)
                                 }
 
@@ -87,7 +87,7 @@ struct TailscaleImportSheet: View {
                     Text("从 Tailscale 导入节点")
                         .font(.headline)
                     Text("自动读取本机 tailscale status --json 节点列表")
-                        .font(.caption)
+                        .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()

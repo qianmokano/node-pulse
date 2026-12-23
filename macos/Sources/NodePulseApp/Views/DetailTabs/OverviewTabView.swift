@@ -4,6 +4,12 @@ import SwiftUI
 struct OverviewTabView: View {
     let snapshot: TelemetrySnapshot
     let history: [HistoryPoint]
+    @Environment(\.alertThresholds) private var thresholds
+    @Environment(\.isStaleData) private var isStale
+
+    private var fullestDisk: DiskMetrics? {
+        snapshot.disks.max { $0.usedPercent < $1.usedPercent }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 11) {
@@ -12,24 +18,25 @@ struct OverviewTabView: View {
                 MetricRingGauge(
                     title: "CPU",
                     percent: snapshot.cpu.usagePercent,
-                    subtitle: "\(snapshot.host.cpuCoresLogical) 核"
+                    subtitle: "\(snapshot.host.cpuCoresLogical) 核",
+                    alertAt: thresholds.cpu
                 )
                 MetricRingGauge(
                     title: "内存",
                     percent: snapshot.memory.usedPercent,
                     subtitle: MetricFormatting.bytes(snapshot.memory.usedBytes)
                 )
+                MetricRingGauge(
+                    title: "磁盘",
+                    percent: snapshot.maxDiskPercent,
+                    subtitle: fullestDisk?.mountPoint ?? "—",
+                    alertAt: thresholds.disk
+                )
                 if let gpuPct = snapshot.primaryGpuPercent {
                     MetricRingGauge(
                         title: "GPU",
                         percent: gpuPct,
                         subtitle: snapshot.thermal.gpuPowerWatts.map { String(format: "%.1fW", $0) } ?? (snapshot.gpu.vendor?.uppercased() ?? "GPU")
-                    )
-                } else {
-                    MetricRingGauge(
-                        title: "磁盘",
-                        percent: snapshot.maxDiskPercent,
-                        subtitle: snapshot.disks.first?.mountPoint ?? "/"
                     )
                 }
             }
@@ -38,14 +45,14 @@ struct OverviewTabView: View {
                 title: "CPU 负载趋势",
                 trailing: String(format: "%.1f%% · Load %.2f / %.2f / %.2f", snapshot.cpu.usagePercent, snapshot.cpu.load1, snapshot.cpu.load5, snapshot.cpu.load15)
             ) {
-                SparklineView(points: history, valueKeyPath: \.cpuPercent, tint: .blue, height: 50)
+                SparklineView(points: history, valueKeyPath: \.cpuPercent, tint: PulseMetrics.thresholdColor(for: snapshot.cpu.usagePercent, alertAt: thresholds.cpu), height: 50)
 
                 if !snapshot.cpu.perCorePercent.isEmpty {
                     perCoreHeatmap(cores: snapshot.cpu.perCorePercent)
                 }
 
                 Text(snapshot.host.cpuModel)
-                    .font(.system(size: 10))
+                    .font(.pulse(.caption))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -59,7 +66,7 @@ struct OverviewTabView: View {
                     percent: snapshot.memory.usedPercent,
                     detail: String(format: "%.1f%%", snapshot.memory.usedPercent)
                 )
-                SparklineView(points: history, valueKeyPath: \.memoryPercent, tint: .purple, height: 34)
+                SparklineView(points: history, valueKeyPath: \.memoryPercent, tint: PulseMetrics.thresholdColor(for: snapshot.memory.usedPercent), height: 34)
                 HStack {
                     Text("可用 \(MetricFormatting.bytes(snapshot.memory.availableBytes))")
                     Spacer()
@@ -67,7 +74,7 @@ struct OverviewTabView: View {
                         Text("Swap \(MetricFormatting.bytes(snapshot.memory.swapUsedBytes)) / \(MetricFormatting.bytes(snapshot.memory.swapTotalBytes))")
                     }
                 }
-                .font(.system(size: 10))
+                .font(.pulse(.caption))
                 .foregroundStyle(.secondary)
             }
 
@@ -78,14 +85,12 @@ struct OverviewTabView: View {
                 HStack(spacing: 14) {
                     networkTile(
                         icon: "arrow.down.circle.fill",
-                        tint: .cyan,
                         label: "下行",
                         rate: MetricFormatting.rate(snapshot.network.rxBytesPerSec),
                         total: MetricFormatting.bytes(snapshot.network.rxTotalBytes)
                     )
                     networkTile(
                         icon: "arrow.up.circle.fill",
-                        tint: .indigo,
                         label: "上行",
                         rate: MetricFormatting.rate(snapshot.network.txBytesPerSec),
                         total: MetricFormatting.bytes(snapshot.network.txTotalBytes)
@@ -96,7 +101,7 @@ struct OverviewTabView: View {
             PulseSectionCard(title: "磁盘挂载", trailing: "\(snapshot.disks.count) 卷") {
                 if snapshot.disks.isEmpty {
                     Text("未检测到物理磁盘挂载")
-                        .font(.caption)
+                        .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(spacing: 8) {
@@ -104,7 +109,8 @@ struct OverviewTabView: View {
                             MetricBarView(
                                 label: "\(disk.mountPoint) (\(disk.fsType))",
                                 percent: disk.usedPercent,
-                                detail: "\(MetricFormatting.bytes(disk.usedBytes)) / \(MetricFormatting.bytes(disk.totalBytes))"
+                                detail: "\(MetricFormatting.bytes(disk.usedBytes)) / \(MetricFormatting.bytes(disk.totalBytes))",
+                                alertAt: thresholds.disk
                             )
                         }
                     }
@@ -122,17 +128,17 @@ struct OverviewTabView: View {
         }
     }
 
+    /// Never a warning color: one busy core is normal.
     private func perCoreHeatmap(cores: [Double]) -> some View {
         let shown = Array(cores.prefix(32).enumerated())
         return HStack(spacing: 3) {
             ForEach(shown, id: \.offset) { idx, pct in
                 let clamped = min(max(pct, 0), 100)
-                let color = PulseMetrics.thresholdColor(for: clamped)
                 GeometryReader { geo in
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
                         RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(color.opacity(0.85))
+                            .fill(isStale ? PulseMetrics.stale : PulseMetrics.normal)
                             .frame(height: max(3, geo.size.height * clamped / 100))
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -144,36 +150,36 @@ struct OverviewTabView: View {
         }
     }
 
-    private func networkTile(icon: String, tint: Color, label: String, rate: String, total: String) -> some View {
+    private func networkTile(icon: String, label: String, rate: String, total: String) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 18))
-                .foregroundStyle(tint)
+                .foregroundStyle(isStale ? PulseMetrics.stale : PulseMetrics.normal)
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
-                    .font(.system(size: 9.5, weight: .medium))
+                    .font(.pulse(.caption, weight: .medium))
                     .foregroundStyle(.secondary)
                 Text(rate)
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                    .font(.pulse(.body, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                 Text("累计 \(total)")
-                    .font(.system(size: 9))
-                    .foregroundStyle(.tertiary)
+                    .font(.pulse(.caption))
+                    .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
         .padding(8)
-        .background(tint.opacity(0.08), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(10)), isUniform: true))
+        .background(Color.primary.opacity(0.05), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(10)), isUniform: true))
     }
 
     private func infoRow(_ key: String, _ value: String) -> some View {
         GridRow {
             Text(key)
-                .font(.system(size: 10))
+                .font(.pulse(.caption))
                 .foregroundStyle(.secondary)
             Text(value)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(.pulse(.caption, weight: .medium))
                 .lineLimit(1)
         }
     }

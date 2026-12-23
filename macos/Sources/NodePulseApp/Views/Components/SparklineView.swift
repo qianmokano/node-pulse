@@ -8,6 +8,19 @@ struct SparklineView: View {
     var tint: Color = .accentColor
     var height: CGFloat = 32
     var showLiveDot: Bool = true
+    /// Scales the axis to the recent peak instead of 0–100%.
+    var fitsToPeak: Bool = false
+
+    @Environment(\.isStaleData) private var isStale
+
+    private var lineColor: Color { isStale ? PulseMetrics.stale : tint }
+
+    /// The floor keeps idle noise from looking like real load.
+    private var upperBound: Double {
+        guard fitsToPeak else { return 100 }
+        let peak = points.map { $0[keyPath: valueKeyPath] }.max() ?? 0
+        return min(100, max(20, peak * 1.2))
+    }
 
     var body: some View {
         if points.count < 2 {
@@ -16,8 +29,8 @@ struct SparklineView: View {
                 .frame(height: height)
                 .overlay {
                     Text("采样中…")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .font(.pulse(.caption, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
         } else {
             let indexed = Array(points.enumerated())
@@ -31,7 +44,7 @@ struct SparklineView: View {
                     .interpolationMethod(.catmullRom)
                     .foregroundStyle(
                         LinearGradient(
-                            colors: [tint.opacity(0.32), tint.opacity(0.01)],
+                            colors: [lineColor.opacity(0.32), lineColor.opacity(0.01)],
                             startPoint: .top,
                             endPoint: .bottom
                         )
@@ -43,7 +56,7 @@ struct SparklineView: View {
                     )
                     .interpolationMethod(.catmullRom)
                     .lineStyle(StrokeStyle(lineWidth: 1.75, lineCap: .round, lineJoin: .round))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(lineColor)
                 }
 
                 if showLiveDot, let last = indexed.last {
@@ -53,12 +66,12 @@ struct SparklineView: View {
                         y: .value("V", lastVal)
                     )
                     .symbolSize(18)
-                    .foregroundStyle(tint)
+                    .foregroundStyle(lineColor)
                 }
             }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
-            .chartYScale(domain: 0...100)
+            .chartYScale(domain: 0...upperBound)
             .frame(height: height)
         }
     }

@@ -27,10 +27,10 @@ struct GlassSegmentedControl<Option: Hashable & Identifiable>: View {
                                     .font(.system(size: compact ? 9.5 : 10.5, weight: .semibold))
                             }
                             Text(label(option))
-                                .font(.system(size: compact ? 10 : 11, weight: isSelected ? .semibold : .medium))
+                                .font(.pulse(compact ? .caption : .body, weight: isSelected ? .semibold : .medium))
                                 .lineLimit(1)
                         }
-                        .padding(.horizontal, compact ? 9 : 10)
+                        .padding(.horizontal, compact ? 9 : 6)
                         .padding(.vertical, compact ? 4.5 : 6)
                         .frame(maxWidth: compact ? nil : .infinity)
                         .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.68))

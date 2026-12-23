@@ -29,7 +29,7 @@ struct GPUThermalTabView: View {
                         HStack(spacing: 14) {
                             if let temp = device.temperatureC {
                                 Label(String(format: "%.1f°C", temp), systemImage: "thermometer.medium")
-                                    .foregroundStyle(PulseMetrics.temperatureColor(for: temp))
+                                    .foregroundStyle(PulseMetrics.temperatureColor(for: temp) ?? .secondary)
                             }
                             if let power = device.powerWatts {
                                 if let limit = device.powerLimitWatts {
@@ -40,7 +40,7 @@ struct GPUThermalTabView: View {
                             }
                             Spacer()
                         }
-                        .font(.system(size: 10.5, weight: .medium))
+                        .font(.pulse(.caption, weight: .medium))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                     }
@@ -59,19 +59,19 @@ struct GPUThermalTabView: View {
                 PulseSectionCard(title: "实时功耗") {
                     HStack(spacing: 8) {
                         if let system = snapshot.thermal.systemPowerWatts {
-                            powerTile("整机", system, .red)
+                            powerTile("整机", system)
                         }
                         if let soc = snapshot.thermal.socPowerWatts {
-                            powerTile("SoC", soc, .orange)
+                            powerTile("SoC", soc)
                         }
                         if let cpu = snapshot.thermal.cpuPowerWatts {
-                            powerTile("CPU", cpu, .blue)
+                            powerTile("CPU", cpu)
                         }
                         if let gpu = snapshot.thermal.gpuPowerWatts {
-                            powerTile("GPU", gpu, .green)
+                            powerTile("GPU", gpu)
                         }
                         if let ane = snapshot.thermal.anePowerWatts {
-                            powerTile("ANE", ane, .purple)
+                            powerTile("ANE", ane)
                         }
                     }
                 }
@@ -83,22 +83,22 @@ struct GPUThermalTabView: View {
             ) {
                 if snapshot.thermal.sensors.isEmpty {
                     Text("无可用温度传感器读数")
-                        .font(.caption)
+                        .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(spacing: 6) {
                         ForEach(snapshot.thermal.sensors) { sensor in
                             HStack {
                                 Text(sensor.name)
-                                    .font(.system(size: 10.5))
+                                    .font(.pulse(.caption))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                                 Spacer()
                                 Text(String(format: "%.1f°C", sensor.tempC))
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .font(.pulse(.caption, weight: .semibold, design: .rounded))
                                     .monospacedDigit()
                                     .contentTransition(.numericText())
-                                    .foregroundStyle(PulseMetrics.temperatureColor(for: sensor.tempC))
+                                    .foregroundStyle(PulseMetrics.temperatureColor(for: sensor.tempC) ?? .primary)
                             }
                         }
                     }
@@ -115,20 +115,21 @@ struct GPUThermalTabView: View {
             || snapshot.thermal.anePowerWatts != nil
     }
 
-    private func powerTile(_ title: String, _ watts: Double, _ tint: Color) -> some View {
+    private func powerTile(_ title: String, _ watts: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 9.5, weight: .medium))
+                .font(.pulse(.caption, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(String(format: "%.1fW", watts))
-                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .font(.pulse(.title, weight: .bold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(tint.opacity(0.11), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(10)), isUniform: true))
+        .background(Color.primary.opacity(0.05), in: ConcentricRectangle(corners: .concentric(minimum: .fixed(10)), isUniform: true))
     }
 }
