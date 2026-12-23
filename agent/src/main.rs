@@ -5,12 +5,14 @@ use std::time::Duration;
 use clap::{Parser, Subcommand};
 use futures_util::future::try_join_all;
 use pulse_agent::config::{generate_token, AgentConfig};
-use pulse_agent::net_bind::resolve_bind_addrs;
+use pulse_agent::net_bind::{bind_when_available, detect_tailscale_ipv4, resolve_bind_addrs};
 use pulse_agent::scheduler::TelemetryScheduler;
 use pulse_agent::server::{build_router, AppServerState};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tracing::{info, warn};
+
+const TAILSCALE_CHECK_INTERVAL: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Parser)]
 #[command(
@@ -155,7 +157,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = shutdown_tx.send(true);
             });
 
-            let servers = listeners.into_iter().map(|listener| {
+            let serve = |listener| {
                 let router = app.clone();
                 let mut rx = shutdown_rx.clone();
                 async move {
@@ -165,13 +167,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         })
                         .await
                 }
-            });
+            };
+            let late_tailscale = async {
+                if !bind_resolution.awaits_tailscale {
+                    return Ok(());
+                }
+                let mut rx = shutdown_rx.clone();
+                tokio::select! {
+                    _ = rx.wait_for(|v| *v) => Ok(()),
+                    listener = bind_when_available(
+                        detect_tailscale_ipv4,
+                        cfg.port,
+                        TAILSCALE_CHECK_INTERVAL,
+                    ) => {
+                        if let Ok(addr) = listener.local_addr() {
+                            info!(listen = %addr, "Tailscale is up, pulse-agent listening");
+                        }
+                        serve(listener).await
+                    }
+                }
+            };
 
-            try_join_all(servers).await?;
+            tokio::try_join!(
+                try_join_all(listeners.into_iter().map(&serve)),
+                late_tailscale
+            )?;
 
             scheduler.shutdown();
             info!("pulse-agent stopped cleanly");
-            Ok(())
+            // Returning would wait for collectors that are stuck on a dead mount or driver.
+            std::process::exit(0);
         }
     }
 }

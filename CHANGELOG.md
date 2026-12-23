@@ -36,6 +36,19 @@ The agent and the app are versioned separately.
 - Node details always show disk usage at the top, also on machines with a GPU.
 - Small text is larger, and processes and containers are now compact lists.
 
+## Agent 0.1.3
+
+- Container CPU now shows current usage instead of the average since the container started.
+- `auto-tailscale` now also starts listening on the Tailscale IP when Tailscale comes up after the agent.
+- The Linux installer now restarts a running agent, so upgrades take effect at once.
+- A dead network mount or a hung `nvidia-smi` no longer freezes all metrics.
+- `nvidia-smi` is tried again after a failure, for example when the driver was not ready at boot.
+- Processes started after the agent now show their user and full command. Linux threads are no longer
+  listed as processes.
+- Traffic through VPN interfaces is no longer counted twice.
+- Disk images are no longer listed as disks. On macOS this includes other read-only volumes.
+- CPU temperature on Apple Silicon now uses all CPU sensors.
+
 ## Agent 0.1.2
 
 - Fixed metrics staying frozen at the values collected when the agent started.

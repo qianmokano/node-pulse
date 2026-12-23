@@ -90,7 +90,9 @@ if ! getent group docker >/dev/null 2>&1; then
 fi
 
 systemctl daemon-reload
-systemctl enable --now pulse-agent.service
+systemctl enable pulse-agent.service
+# Unlike `enable --now`, this also replaces an older version that is already running.
+systemctl restart pulse-agent.service
 systemctl status --no-pager pulse-agent.service || true
 
 echo ""

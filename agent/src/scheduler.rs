@@ -23,7 +23,8 @@ impl TelemetryScheduler {
         docker_socket: Option<String>,
     ) -> Self {
         let suite = Arc::new(CollectorSuite::new(top_processes, docker_socket));
-        let initial = Arc::new(suite.collect_full().await);
+        refresh_slow(&suite, slow_interval).await;
+        let initial = Arc::new(suite.collect_fast().await);
 
         let mut rb = RingBuffer::new(history_capacity);
         rb.push(initial.to_history_point());
@@ -41,7 +42,7 @@ impl TelemetryScheduler {
             tokio::spawn(async move {
                 let mut ticker = tokio::time::interval(fast_interval);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                // First tick fires immediately; skip because we already ran initial collect_full.
+                // First tick fires immediately; skip because the initial snapshot was just collected.
                 ticker.tick().await;
                 loop {
                     tokio::select! {
@@ -72,10 +73,7 @@ impl TelemetryScheduler {
                     tokio::select! {
                         _ = shutdown.notified() => break,
                         _ = ticker.tick() => {
-                            let timeout_dur = slow_interval.max(Duration::from_secs(3));
-                            if tokio::time::timeout(timeout_dur, suite.refresh_slow()).await.is_err() {
-                                warn!("slow telemetry collection timed out after {:?}", timeout_dur);
-                            }
+                            refresh_slow(&suite, slow_interval).await;
                         }
                     }
                 }
@@ -121,6 +119,16 @@ impl TelemetryScheduler {
 
     pub fn shutdown(&self) {
         self.shutdown.notify_waiters();
+    }
+}
+
+async fn refresh_slow(suite: &CollectorSuite, interval: Duration) {
+    let limit = interval.max(Duration::from_secs(3));
+    if tokio::time::timeout(limit, suite.refresh_slow())
+        .await
+        .is_err()
+    {
+        warn!("slow telemetry collection timed out after {limit:?}");
     }
 }
 

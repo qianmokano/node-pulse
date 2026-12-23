@@ -1,9 +1,14 @@
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Duration;
+
+use tokio::net::TcpListener;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindResolution {
     pub addrs: Vec<SocketAddr>,
     pub note: Option<String>,
+    /// Tailscale has no address yet, for example because the agent started before it at boot.
+    pub awaits_tailscale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,13 +58,15 @@ fn resolve_auto_tailscale(tailscale_ip: Option<Ipv4Addr>, port: u16) -> BindReso
         Some(ip) => BindResolution {
             addrs: vec![SocketAddr::new(IpAddr::V4(ip), port), loopback],
             note: None,
+            awaits_tailscale: false,
         },
         None => BindResolution {
             addrs: vec![loopback],
             note: Some(
-                "Tailscale interface not detected; falling back to 127.0.0.1 (suitable for SSH tunnel mode)"
+                "Tailscale interface not detected; listening on 127.0.0.1 only until it appears"
                     .to_string(),
             ),
+            awaits_tailscale: true,
         },
     }
 }
@@ -87,7 +94,24 @@ pub fn resolve_bind_addrs(
     Ok(BindResolution {
         addrs: vec![addr],
         note: None,
+        awaits_tailscale: false,
     })
+}
+
+/// Checks for a Tailscale address every `interval` until one exists and can be bound.
+pub async fn bind_when_available(
+    detect: impl Fn() -> Option<Ipv4Addr>,
+    port: u16,
+    interval: Duration,
+) -> TcpListener {
+    loop {
+        if let Some(ip) = detect() {
+            if let Ok(listener) = TcpListener::bind((ip, port)).await {
+                return listener;
+            }
+        }
+        tokio::time::sleep(interval).await;
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +166,7 @@ mod tests {
             ]
         );
         assert!(res.note.is_none());
+        assert!(!res.awaits_tailscale);
     }
 
     #[test]
@@ -152,6 +177,19 @@ mod tests {
             vec!["127.0.0.1:9300".parse::<SocketAddr>().unwrap()]
         );
         assert!(res.note.is_some());
+        assert!(res.awaits_tailscale);
+    }
+
+    #[tokio::test]
+    async fn binds_once_an_address_appears() {
+        let checks = std::cell::Cell::new(0);
+        let detect = || {
+            checks.set(checks.get() + 1);
+            (checks.get() >= 3).then_some(Ipv4Addr::LOCALHOST)
+        };
+        let listener = bind_when_available(detect, 0, Duration::from_millis(5)).await;
+        assert_eq!(checks.get(), 3);
+        assert_eq!(listener.local_addr().unwrap().ip(), Ipv4Addr::LOCALHOST);
     }
 
     #[test]

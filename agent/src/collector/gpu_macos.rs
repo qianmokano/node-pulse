@@ -104,6 +104,9 @@ extern "C" {
     fn IOHIDEventGetFloatValue(event: *mut IOHIDEventRef, field: i32) -> f64;
 }
 
+/// Keeps snapshots compact.
+const MAX_REPORTED_SENSORS: usize = 16;
+
 pub struct MacOsAppleSiliconCollector {
     gpu_name: String,
     ioreport: Option<IOReportEnergySampler>,
@@ -128,9 +131,11 @@ impl MacOsAppleSiliconCollector {
             .as_mut()
             .and_then(|sampler| sampler.sample_watts());
         let system_watts = self.smc.as_ref().and_then(SmcReader::system_power_watts);
-        let sensors = sample_hid_temperatures();
+        let mut sensors = sample_hid_temperatures();
 
+        // Summarize before shortening the list, which can drop most of the CPU sensors.
         let (cpu_temp, gpu_temp) = summarize_temperatures(&sensors);
+        sensors.truncate(MAX_REPORTED_SENSORS);
 
         let gpu_watts = power.as_ref().and_then(|p| p.gpu_w);
         let cpu_watts = power.as_ref().and_then(|p| p.cpu_w);
@@ -584,10 +589,6 @@ fn sample_hid_temperatures() -> Vec<ThermalSensor> {
     }
 
     sensors.sort_by(|a, b| a.name.cmp(&b.name));
-    // Keep top 16 most informative sensors to keep snapshot compact
-    if sensors.len() > 16 {
-        sensors.truncate(16);
-    }
     sensors
 }
 

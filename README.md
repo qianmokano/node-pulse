@@ -85,7 +85,7 @@ Run `pulse-agent print-config` for a commented example. The main options are:
 
 | Option | Default | Description |
 |---|---|---|
-| `listen` | `auto-tailscale` | Tailscale IP plus `127.0.0.1`, or only `127.0.0.1` without Tailscale. Also accepts `address:port`. |
+| `listen` | `auto-tailscale` | Tailscale IP plus `127.0.0.1`. Without Tailscale only `127.0.0.1`, until Tailscale comes up. Also accepts `address:port`. |
 | `port` | `9199` | Port used with `auto-tailscale` |
 | `token` | required | Bearer token, at least 16 characters |
 | `allow_all_interfaces` | `false` | Must be `true` to listen on `0.0.0.0` or `[::]` |

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, Users};
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System, UpdateKind, Users};
 
 use crate::collector::system::{round1, UNSUPPORTED_OS};
 use crate::model::ProcessMetrics;
@@ -13,17 +13,8 @@ pub struct ProcessCollector {
 
 impl ProcessCollector {
     pub fn new(limit: usize) -> Self {
-        let mut sys = System::new_with_specifics(
-            RefreshKind::nothing().with_processes(
-                ProcessRefreshKind::nothing()
-                    .with_cpu()
-                    .with_memory()
-                    .with_user(sysinfo::UpdateKind::OnlyIfNotSet)
-                    .with_cmd(sysinfo::UpdateKind::OnlyIfNotSet),
-            ),
-        )
-        .expect(UNSUPPORTED_OS);
-        sys.refresh_processes(ProcessesToUpdate::All, true);
+        let sys = System::new_with_specifics(RefreshKind::nothing().with_processes(refresh_kind()))
+            .expect(UNSUPPORTED_OS);
         let users = Users::new_with_refreshed_list().expect(UNSUPPORTED_OS);
         Self {
             sys,
@@ -33,7 +24,8 @@ impl ProcessCollector {
     }
 
     pub fn collect(&mut self) -> Vec<ProcessMetrics> {
-        self.sys.refresh_processes(ProcessesToUpdate::All, true);
+        self.sys
+            .refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind());
 
         let user_map: HashMap<String, String> = self
             .users
@@ -109,6 +101,17 @@ impl ProcessCollector {
     }
 }
 
+/// `System::refresh_processes` would leave out the user and command of processes that start later, and
+/// list Linux threads as processes.
+fn refresh_kind() -> ProcessRefreshKind {
+    ProcessRefreshKind::nothing()
+        .with_cpu()
+        .with_memory()
+        .with_user(UpdateKind::OnlyIfNotSet)
+        .with_cmd(UpdateKind::OnlyIfNotSet)
+        .without_tasks()
+}
+
 fn truncate_str(s: &str, max_chars: usize) -> String {
     if s.chars().count() <= max_chars {
         s.to_string()
@@ -135,5 +138,33 @@ mod tests {
         let procs = col.collect();
         assert!(!procs.is_empty());
         assert!(procs.len() <= 10);
+    }
+
+    #[test]
+    fn later_processes_have_a_user_and_command_and_threads_are_not_listed() {
+        let mut col = ProcessCollector::new(50);
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_secs(5)));
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        col.collect();
+
+        let pid = sysinfo::Pid::from_u32(child.id());
+        let (user, cmd) = {
+            let process = col.sys.process(pid).expect("child is listed");
+            (process.user_id().cloned(), process.cmd().to_vec())
+        };
+        let threads = col.sys.processes().values();
+        let has_threads = threads
+            .into_iter()
+            .any(|p| p.thread_kind() == Some(sysinfo::ThreadKind::Userland));
+        child.kill().unwrap();
+        child.wait().unwrap();
+
+        assert!(user.is_some());
+        assert_eq!(cmd.last().unwrap(), "30");
+        assert!(!has_threads);
     }
 }
