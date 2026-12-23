@@ -29,7 +29,8 @@ public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
         case .tailscale(let host, _):
             return host
         case .direct(let baseURL, _):
-            return URL(string: baseURL)?.host ?? baseURL
+            // Uses the resolved URL because an address without a scheme does not parse on its own.
+            return resolvedDirectBaseURL()?.host ?? baseURL
         case .sshTunnel(let sshHost, _):
             return sshHost
         }
@@ -53,6 +54,11 @@ public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
         case .sshTunnel:
             return nil
         }
+    }
+
+    public var usesSSHTunnel: Bool {
+        if case .sshTunnel = self { return true }
+        return false
     }
 
     public var allowsInsecureTLS: Bool {
@@ -205,11 +211,15 @@ public struct OfflineReason: Sendable, Equatable {
         self.message = message
     }
 
+    /// The agent answers, but its values no longer change.
+    public static let frozenData = OfflineReason(message: "Agent 有响应，但数据已停止更新，请重启或升级 Agent")
+
     public init(error: any Error) {
-        let kind: Kind = switch error as? NodeClientError {
-        case .missingToken, .unauthorized: .token
-        case .invalidEndpoint, .insecurePublicHTTP: .address
-        case .httpStatus, nil: .other
+        let kind: Kind = switch error {
+        case NodeClientError.missingToken, NodeClientError.unauthorized: .token
+        case NodeClientError.invalidEndpoint, NodeClientError.insecurePublicHTTP,
+             SSHTunnelError.invalidTarget: .address
+        default: .other
         }
         self.init(kind: kind, message: error.localizedDescription)
     }
@@ -233,11 +243,28 @@ public struct NodeRuntimeState: Sendable, Equatable {
     public var snapshot: TelemetrySnapshot?
     public var summary: SummaryResponse?
     public var history: [HistoryPoint] = []
+    /// When the agent last sent values newer than the ones before.
     public var lastUpdated: Date?
+    /// The agent's own time of the latest values. Only compared for change, as its clock can be wrong.
+    private var dataTimestamp: String?
     /// Background polls refresh only the summary, so the snapshot can be older than `lastUpdated`.
     public var snapshotUpdated: Date?
 
+    /// Agents collect at least once a minute, so identical answers for this long mean it is stuck.
+    static let frozenAfterSeconds: TimeInterval = 120
+
     public init() {}
+
+    /// Records an answer from the agent. Repeated old values do not count as an update, and eventually
+    /// mean the node is not really being monitored.
+    public mutating func recordData(timestamp: String, now: Date = Date()) {
+        if timestamp != dataTimestamp || lastUpdated == nil {
+            dataTimestamp = timestamp
+            lastUpdated = now
+        }
+        let age = now.timeIntervalSince(lastUpdated ?? now)
+        status = age >= Self.frozenAfterSeconds ? .offline(.frozenData) : .online
+    }
 
     /// Every update writes `summary`, while `snapshot` stops changing once the panel closes.
     public var effectiveSummary: SummaryResponse? {
@@ -249,11 +276,11 @@ public struct NodeRuntimeState: Sendable, Equatable {
         return nil
     }
 
-    /// Whether the snapshot is too old to show as live. The stream sends one at least every 10 seconds,
-    /// so a minute without one means the panel was closed or the stream has stalled.
+    /// Whether the snapshot is too old to show as live. Agents collect at least once a minute,
+    /// so a longer gap means the panel was closed or the stream has stalled.
     public func isSnapshotOutdated(now: Date = Date()) -> Bool {
         guard snapshot != nil, let snapshotUpdated else { return false }
-        return now.timeIntervalSince(snapshotUpdated) >= 60
+        return now.timeIntervalSince(snapshotUpdated) >= 90
     }
 
     /// 1-minute load relative to the core count; nil until a snapshot has reported the cores.

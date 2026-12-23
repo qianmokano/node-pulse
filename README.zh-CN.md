@@ -6,7 +6,7 @@
 
 ## 功能
 
-- 一眼看到 CPU、内存、磁盘、网络、温度和功耗，附 15 分钟趋势图
+- 一眼看到 CPU、内存、磁盘、网络、温度和功耗，附最近几分钟的趋势图
 - GPU 与传感器、Docker 容器、高占用进程的详情页
 - 可通过 Tailscale、局域网地址或由应用管理的 SSH 隧道连接
 - 从 Tailscale 设备列表中发现节点
@@ -76,7 +76,7 @@ open dist/NodePulse.app
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|
-| `listen` | `auto-tailscale` | 监听 Tailscale IP 和 `127.0.0.1`；没有 Tailscale 时只监听 `127.0.0.1`。也可填 `地址:端口` |
+| `listen` | `auto-tailscale` | 监听 Tailscale IP 和 `127.0.0.1`；没有 Tailscale 时只监听 `127.0.0.1`，Tailscale 就绪后自动补上。也可填 `地址:端口` |
 | `port` | `9199` | 配合 `auto-tailscale` 使用的端口 |
 | `token` | 必填 | Bearer Token，至少 16 个字符 |
 | `allow_all_interfaces` | `false` | 监听 `0.0.0.0` 或 `[::]` 时必须设为 `true` |

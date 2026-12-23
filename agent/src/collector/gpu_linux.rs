@@ -1,20 +1,25 @@
 use std::fs;
+use std::io::Read;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use crate::collector::system::round1;
 use crate::model::{GpuDevice, GpuMetrics, ThermalMetrics, ThermalSensor};
 
+/// It can take several seconds when the driver has to initialize first.
+const NVIDIA_SMI_TIMEOUT: Duration = Duration::from_secs(10);
+/// The driver may only become ready some time after boot, so a failure is not final.
+const NVIDIA_SMI_RETRY: Duration = Duration::from_secs(60);
+
 pub struct LinuxGpuThermal {
-    nvidia_smi_checked: bool,
-    nvidia_smi_available: bool,
+    nvidia_smi_retry_at: Option<Instant>,
 }
 
 impl LinuxGpuThermal {
     pub fn new() -> Self {
         Self {
-            nvidia_smi_checked: false,
-            nvidia_smi_available: false,
+            nvidia_smi_retry_at: None,
         }
     }
 
@@ -38,30 +43,59 @@ impl LinuxGpuThermal {
     }
 
     fn collect_nvidia(&mut self) -> GpuMetrics {
-        if self.nvidia_smi_checked && !self.nvidia_smi_available {
+        if self
+            .nvidia_smi_retry_at
+            .is_some_and(|at| Instant::now() < at)
+        {
             return GpuMetrics::default();
         }
 
-        let output = Command::new("nvidia-smi")
-            .args([
-                "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit",
-                "--format=csv,noheader,nounits",
-            ])
-            .output();
-
-        self.nvidia_smi_checked = true;
-        match output {
-            Ok(out) if out.status.success() => {
-                self.nvidia_smi_available = true;
-                let text = String::from_utf8_lossy(&out.stdout);
+        let mut command = Command::new("nvidia-smi");
+        command.args([
+            "--query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,power.limit",
+            "--format=csv,noheader,nounits",
+        ]);
+        match run_with_timeout(command, NVIDIA_SMI_TIMEOUT) {
+            Some(text) => {
+                self.nvidia_smi_retry_at = None;
                 parse_nvidia_smi_csv(&text)
             }
-            _ => {
-                self.nvidia_smi_available = false;
+            None => {
+                self.nvidia_smi_retry_at = Some(Instant::now() + NVIDIA_SMI_RETRY);
                 GpuMetrics::default()
             }
         }
     }
+}
+
+/// Returns the output of a successful command, or None if it fails or has to be killed.
+/// Only for short output: it is read after the command exits, so it must fit into the pipe.
+fn run_with_timeout(mut command: Command, timeout: Duration) -> Option<String> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let mut output = Vec::new();
+    child.stdout.take()?.read_to_end(&mut output).ok()?;
+    status
+        .success()
+        .then(|| String::from_utf8_lossy(&output).into_owned())
 }
 
 pub fn parse_nvidia_smi_csv(csv: &str) -> GpuMetrics {
@@ -225,6 +259,27 @@ fn collect_thermal_zones(root: &Path) -> ThermalMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    #[test]
+    fn commands_that_hang_or_fail_give_no_output() {
+        let limit = Duration::from_secs(5);
+        assert_eq!(
+            run_with_timeout(shell("echo ok"), limit).as_deref(),
+            Some("ok\n")
+        );
+        assert_eq!(run_with_timeout(shell("echo no; exit 9"), limit), None);
+
+        let start = Instant::now();
+        let hung = run_with_timeout(shell("exec sleep 30"), Duration::from_millis(100));
+        assert_eq!(hung, None);
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn parses_multi_gpu_nvidia_smi_csv() {

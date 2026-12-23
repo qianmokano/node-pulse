@@ -1,18 +1,14 @@
-use std::collections::HashSet;
 use std::time::Instant;
 
-use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, Networks, RefreshKind, System};
+use sysinfo::{CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
 
-use crate::model::{
-    CpuMetrics, DiskMetrics, HostInfo, MemoryMetrics, NetworkMetrics, AGENT_VERSION,
-};
+use crate::model::{CpuMetrics, HostInfo, MemoryMetrics, NetworkMetrics, AGENT_VERSION};
 
 /// sysinfo constructors fail only on unsupported platforms or when basic kernel queries fail.
 pub(crate) const UNSUPPORTED_OS: &str = "system metrics are unavailable on this OS";
 
 pub struct SystemCollector {
     sys: System,
-    disks: Disks,
     networks: Networks,
     last_net_sample: Instant,
     last_rx_total: u64,
@@ -30,13 +26,11 @@ impl SystemCollector {
         sys.refresh_cpu_all();
         sys.refresh_memory();
 
-        let disks = Disks::new_with_refreshed_list().expect(UNSUPPORTED_OS);
         let networks = Networks::new_with_refreshed_list().expect(UNSUPPORTED_OS);
         let (rx_total, tx_total, _) = aggregate_network(&networks);
 
         Self {
             sys,
-            disks,
             networks,
             last_net_sample: Instant::now(),
             last_rx_total: rx_total,
@@ -191,41 +185,6 @@ impl SystemCollector {
             primary_interface: primary,
         }
     }
-
-    pub fn collect_disks(&mut self) -> Vec<DiskMetrics> {
-        self.disks.refresh(true);
-        let mut seen_mounts = HashSet::new();
-        let mut result = Vec::new();
-
-        for disk in &self.disks {
-            let mount = disk.mount_point().to_string_lossy().to_string();
-            let fs_type = disk.file_system().to_string_lossy().to_lowercase();
-            let total = disk.total_space();
-            if total == 0 || !should_include_disk(&mount, &fs_type) {
-                continue;
-            }
-            if !seen_mounts.insert(mount.clone()) {
-                continue;
-            }
-            let available = disk.available_space();
-            let used = total.saturating_sub(available);
-            let used_percent = round1((used as f64 / total as f64) * 100.0).clamp(0.0, 100.0);
-
-            result.push(DiskMetrics {
-                mount_point: mount,
-                device: disk.name().to_string_lossy().to_string(),
-                fs_type,
-                total_bytes: total,
-                used_bytes: used,
-                used_percent,
-                read_bytes_per_sec: 0,
-                write_bytes_per_sec: 0,
-            });
-        }
-
-        result.sort_by(|a, b| a.mount_point.cmp(&b.mount_point));
-        result
-    }
 }
 
 impl Default for SystemCollector {
@@ -236,36 +195,6 @@ impl Default for SystemCollector {
 
 fn normalized_os() -> &'static str {
     std::env::consts::OS
-}
-
-fn should_include_disk(mount: &str, fs_type: &str) -> bool {
-    const IGNORED_FS: &[&str] = &[
-        "tmpfs",
-        "devtmpfs",
-        "devfs",
-        "overlay",
-        "squashfs",
-        "proc",
-        "sysfs",
-        "cgroup",
-        "cgroup2",
-        "autofs",
-        "ramfs",
-        "fuse.lxcfs",
-    ];
-    if IGNORED_FS.contains(&fs_type) {
-        return false;
-    }
-    if mount.starts_with("/System/Volumes/")
-        || mount.starts_with("/private/var/vm")
-        || mount.starts_with("/snap/")
-        || mount.starts_with("/boot/efi")
-        || mount.starts_with("/run/")
-        || mount.starts_with("/dev")
-    {
-        return false;
-    }
-    true
 }
 
 fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
@@ -295,7 +224,10 @@ fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
 }
 
 fn is_ignored_iface(name: &str) -> bool {
-    name == "lo"
+    // Tunnelled traffic is counted again on the physical interface that carries it.
+    const TUNNEL_PREFIXES: &[&str] = &["utun", "tun", "tap", "wg", "tailscale", "zt", "ipsec"];
+    TUNNEL_PREFIXES.iter().any(|p| name.starts_with(p))
+        || name == "lo"
         || name == "lo0"
         || name.starts_with("docker")
         || name.starts_with("veth")
@@ -386,12 +318,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filters_virtual_and_system_snapshot_mounts() {
-        assert!(should_include_disk("/", "apfs"));
-        assert!(should_include_disk("/data", "ext4"));
-        assert!(!should_include_disk("/System/Volumes/VM", "apfs"));
-        assert!(!should_include_disk("/run/user/1000", "tmpfs"));
-        assert!(!should_include_disk("/snap/core/123", "squashfs"));
+    fn ignores_tunnels_whose_traffic_also_crosses_a_physical_interface() {
+        for name in ["utun7", "tailscale0", "wg0", "tun0", "tap0", "lo0"] {
+            assert!(is_ignored_iface(name), "{name}");
+        }
+        for name in ["en0", "eth0", "wlan0", "enp3s0"] {
+            assert!(!is_ignored_iface(name), "{name}");
+        }
     }
 
     #[test]

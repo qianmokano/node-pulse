@@ -17,12 +17,45 @@ The agent and the app are versioned separately.
 - Offline nodes now show the reason and the age of their last values, which are dimmed.
 - Node details no longer show old values as live after the panel is reopened.
 - Fixed a deleted node still sending an offline alert if it was being refreshed.
+- Fixed an edited node being shown offline by a request sent before the edit.
+- Live values now resume right after a successful retry, instead of up to 30 seconds later.
+- Fixed constant reconnecting when the address answers with something other than node data.
+- Fixed false offline states while an SSH tunnel is still starting.
+- SSH nodes that take longer than 20 seconds to connect can now come online.
+- Fixed a false SSH timeout after the Mac wakes from sleep.
+- Fixed SSH tunnels left running after quitting or switching a node away from SSH.
+- Fixed an SSH tunnel getting stuck for good after its agent had been down for several hours.
+- Offline and high CPU alerts now need the problem to last at least 15 seconds, so one failed request,
+  such as right after the Mac wakes, no longer alerts.
+- A node whose agent answers but stopped collecting now shows as offline after two minutes. This includes
+  agents older than 0.1.2, which never updated their values.
+- A node list that cannot be read is now kept as a separate file instead of being overwritten.
+- Failing to store a token in the Keychain now shows an error instead of saving the node without it.
+- Fixed SSH and Copy Address using the port as part of the host for addresses without `http://`.
+- Changing a node's address now clears the values and chart of the old machine.
+- Fixed a node going offline again after a successful retry while its live connection was stuck.
+- Clicking SSH again while the terminal has not responded now says what it is waiting for.
+- The app no longer freezes while the terminal opens or macOS asks for automation permission.
+- An invalid SSH host now offers to edit the address.
 - The load bar now accounts for the number of CPU cores.
 - Refresh now reports its result once every node has answered or failed.
 - Deleting a node now asks for confirmation.
 - Colors in node details now follow the same rule as the cards, and match your alert thresholds.
 - Node details always show disk usage at the top, also on machines with a GPU.
 - Small text is larger, and processes and containers are now compact lists.
+
+## Agent 0.1.3
+
+- Container CPU now shows current usage instead of the average since the container started.
+- `auto-tailscale` now also starts listening on the Tailscale IP when Tailscale comes up after the agent.
+- The Linux installer now restarts a running agent, so upgrades take effect at once.
+- A dead network mount or a hung `nvidia-smi` no longer freezes all metrics.
+- `nvidia-smi` is tried again after a failure, for example when the driver was not ready at boot.
+- Processes started after the agent now show their user and full command. Linux threads are no longer
+  listed as processes.
+- Traffic through VPN interfaces is no longer counted twice.
+- Disk images are no longer listed as disks. On macOS this includes other read-only volumes.
+- CPU temperature on Apple Silicon now uses all CPU sensors.
 
 ## Agent 0.1.2
 

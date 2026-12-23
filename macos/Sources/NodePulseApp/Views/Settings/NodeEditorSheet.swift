@@ -221,7 +221,11 @@ struct NodeEditorSheet: View {
 
     private func save() {
         let node = buildNodeConfig()
-        appState.upsertNode(node, token: token)
-        dismiss()
+        do {
+            try appState.upsertNode(node, token: token)
+            dismiss()
+        } catch {
+            testStatus = "保存失败：\(error.localizedDescription)"
+        }
     }
 }

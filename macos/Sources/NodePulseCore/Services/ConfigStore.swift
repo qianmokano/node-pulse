@@ -22,10 +22,14 @@ public final class ConfigStore: Sendable {
     }
 
     public func loadNodes() -> [NodeConfig] {
-        guard let data = try? Data(contentsOf: nodesURL) else {
-            return []
-        }
-        return (try? JSONDecoder().decode([NodeConfig].self, from: data)) ?? []
+        loadNodesKeepingInvalidFile().nodes
+    }
+
+    /// `invalidFile` is where a node file that could not be read was moved, so that the next save does
+    /// not overwrite it.
+    public func loadNodesKeepingInvalidFile() -> (nodes: [NodeConfig], invalidFile: URL?) {
+        let (nodes, invalidFile) = load([NodeConfig].self, from: nodesURL)
+        return (nodes ?? [], invalidFile)
     }
 
     public func saveNodes(_ nodes: [NodeConfig]) {
@@ -38,10 +42,20 @@ public final class ConfigStore: Sendable {
     }
 
     public func loadSettings() -> AppSettings {
-        guard let data = try? Data(contentsOf: settingsURL) else {
-            return AppSettings()
+        load(AppSettings.self, from: settingsURL).value ?? AppSettings()
+    }
+
+    private func load<T: Decodable>(_ type: T.Type, from url: URL) -> (value: T?, invalidFile: URL?) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return (nil, nil) }
+        do {
+            return (try JSONDecoder().decode(type, from: Data(contentsOf: url)), nil)
+        } catch {
+            let name = url.deletingPathExtension().lastPathComponent
+            let backup = url.deletingLastPathComponent()
+                .appendingPathComponent("\(name).invalid-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.moveItem(at: url, to: backup)
+            return (nil, backup)
         }
-        return (try? JSONDecoder().decode(AppSettings.self, from: data)) ?? AppSettings()
     }
 
     public func saveSettings(_ settings: AppSettings) {

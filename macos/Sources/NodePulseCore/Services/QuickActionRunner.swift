@@ -132,16 +132,19 @@ public enum QuickActionRunner {
         return app
     }
 
-    public static func openSSH(target: String, terminal: TerminalApp) throws {
+    /// Suspends until the terminal has accepted the command, which can take as long as the user needs
+    /// to answer the automation permission prompt.
+    @MainActor
+    public static func openSSH(target: String, terminal: TerminalApp) async throws {
         let command = try buildSSHCommand(target: target)
 
         switch resolveTerminal(terminal) {
         case .otty:
-            try runAppleScript(ottyAppleScript(command: command))
+            try await runAppleScript(ottyAppleScript(command: command))
         case .iTerm2:
-            try runAppleScript(iTerm2AppleScript(command: command))
+            try await runAppleScript(iTerm2AppleScript(command: command))
         case .terminal, .system:
-            try runAppleScript(terminalAppAppleScript(command: command))
+            try await runAppleScript(terminalAppAppleScript(command: command))
         case .ghostty:
             try launchProcess(
                 executable: "/usr/bin/open",
@@ -205,14 +208,21 @@ public enum QuickActionRunner {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) != nil
     }
 
-    private static func runAppleScript(_ source: String) throws {
+    private static func runAppleScript(_ source: String) async throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", source]
         let stderr = Pipe()
         process.standardError = stderr
-        try process.run()
-        process.waitUntilExit()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+            process.terminationHandler = { _ in continuation.resume() }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: QuickActionError.terminalLaunchFailed(error.localizedDescription))
+            }
+        }
         if process.terminationStatus != 0 {
             let msg = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? "osascript error"

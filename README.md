@@ -10,7 +10,7 @@ streams live metrics from `pulse-agent`, a small Rust daemon running on each Lin
 
 ## Features
 
-- CPU, memory, disk, network, temperature and power at a glance, with 15-minute sparklines
+- CPU, memory, disk, network, temperature and power at a glance, with charts of the last few minutes
 - Detail tabs for GPU and sensors, Docker containers, and top processes
 - Connects over Tailscale, a LAN address, or an SSH tunnel managed by the app
 - Finds nodes from your Tailscale peers
@@ -85,7 +85,7 @@ Run `pulse-agent print-config` for a commented example. The main options are:
 
 | Option | Default | Description |
 |---|---|---|
-| `listen` | `auto-tailscale` | Tailscale IP plus `127.0.0.1`, or only `127.0.0.1` without Tailscale. Also accepts `address:port`. |
+| `listen` | `auto-tailscale` | Tailscale IP plus `127.0.0.1`. Without Tailscale only `127.0.0.1`, until Tailscale comes up. Also accepts `address:port`. |
 | `port` | `9199` | Port used with `auto-tailscale` |
 | `token` | required | Bearer token, at least 16 characters |
 | `allow_all_interfaces` | `false` | Must be `true` to listen on `0.0.0.0` or `[::]` |

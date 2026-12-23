@@ -13,7 +13,7 @@ public enum KeychainError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unexpectedStatus(let status):
-            return "Keychain error (OSStatus \(status))"
+            return "无法访问 macOS 钥匙串（OSStatus \(status)）"
         }
     }
 }

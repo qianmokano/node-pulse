@@ -11,6 +11,7 @@ struct TailscaleImportSheet: View {
     @State private var portText: String = "9199"
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var importError: String?
 
     var body: some View {
         Group {
@@ -117,6 +118,13 @@ struct TailscaleImportSheet: View {
                     }
                 }
 
+                if let importError {
+                    Label(importError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.pulse(.body, weight: .medium))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 GlassEffectContainer(spacing: 8) {
                     HStack {
                         Button("取消") { dismiss() }
@@ -156,15 +164,24 @@ struct TailscaleImportSheet: View {
 
     private func importSelected() {
         let port = Int(portText) ?? 9199
+        let count = selectedIDs.count
+        importError = nil
         for peer in peers where selectedIDs.contains(peer.id) {
             let node = NodeConfig(
                 name: peer.hostName,
                 connection: .tailscale(host: peer.preferredAddress, port: port),
                 sshTarget: peer.preferredAddress
             )
-            appState.upsertNode(node, token: sharedToken.isEmpty ? nil : sharedToken)
+            do {
+                try appState.upsertNode(node, token: sharedToken.isEmpty ? nil : sharedToken)
+                // Trying again after an error must not import this one twice.
+                selectedIDs.remove(peer.id)
+            } catch {
+                importError = "导入 \(peer.hostName) 失败：\(error.localizedDescription)"
+                return
+            }
         }
-        appState.showToast("已导入 \(selectedIDs.count) 个 Tailscale 节点")
+        appState.showToast("已导入 \(count) 个 Tailscale 节点")
         dismiss()
     }
 }

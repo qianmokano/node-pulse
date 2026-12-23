@@ -49,10 +49,37 @@ struct NodeRuntimeStateTests {
         state.snapshot = try fixture("snapshot-macos.json", as: TelemetrySnapshot.self)
         state.status = .online
         state.lastUpdated = now
-        state.snapshotUpdated = now.addingTimeInterval(-59)
+        state.snapshotUpdated = now.addingTimeInterval(-89)
         #expect(!state.isSnapshotOutdated(now: now))
-        state.snapshotUpdated = now.addingTimeInterval(-60)
+        state.snapshotUpdated = now.addingTimeInterval(-90)
         #expect(state.isSnapshotOutdated(now: now))
+    }
+
+    @Test("An agent that keeps repeating old values goes offline, and recovers with new ones")
+    func frozenData() {
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        var state = NodeRuntimeState()
+        state.recordData(timestamp: "a", now: start)
+        state.recordData(timestamp: "a", now: start.addingTimeInterval(119))
+        #expect(state.status == .online)
+        #expect(state.lastUpdated == start)
+
+        state.recordData(timestamp: "a", now: start.addingTimeInterval(120))
+        #expect(state.offlineReason == .frozenData)
+        #expect(state.lastUpdated == start)
+
+        state.recordData(timestamp: "b", now: start.addingTimeInterval(125))
+        #expect(state.status == .online)
+        #expect(state.lastUpdated == start.addingTimeInterval(125))
+    }
+
+    @Test("The SSH host of a direct address leaves out scheme and port", arguments: [
+        ("192.168.1.10:9199", "192.168.1.10"), ("mini:9199", "mini"),
+        ("http://mini:9199", "mini"), ("https://[fd7a::1]:9199/", "fd7a::1")
+    ])
+    func directAddressHost(url: String, host: String) {
+        let node = NodeConfig(name: "n", connection: .direct(baseURL: url, allowInsecureTLS: false))
+        #expect(node.effectiveSSHTarget == host)
     }
 
     @Test("Tells token problems apart from address problems that mention the token")
@@ -61,6 +88,8 @@ struct NodeRuntimeStateTests {
         #expect(OfflineReason(error: NodeClientError.unauthorized).kind == .token)
         #expect(OfflineReason(error: NodeClientError.insecurePublicHTTP("example.com")).kind == .address)
         #expect(OfflineReason(error: NodeClientError.invalidEndpoint).kind == .address)
+        #expect(OfflineReason(error: SSHTunnelError.invalidTarget("a;b")).kind == .address)
+        #expect(OfflineReason(error: SSHTunnelError.startupFailed("Connection refused")).kind == .other)
         #expect(OfflineReason(error: NodeClientError.httpStatus(500)).kind == .other)
         #expect(OfflineReason(error: URLError(.timedOut)).kind == .other)
     }
