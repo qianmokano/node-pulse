@@ -34,7 +34,18 @@ struct QuickActionRunnerTests {
         #expect(TerminalApp(bundleIdentifier: "com.apple.terminal") == .terminal)
         #expect(TerminalApp(bundleIdentifier: "com.termius.mac") == nil)
         #expect(QuickActionRunner.resolveTerminal(.system) != .system)
-        #expect(QuickActionRunner.resolveTerminal(.warp) == .warp)
+        #expect(QuickActionRunner.systemTerminal(bundleIdentifier: "com.googlecode.iterm2") == .iTerm2)
+        #expect(QuickActionRunner.systemTerminal(bundleIdentifier: "com.termius.mac") == .terminal)
+        // Warp cannot be told to run a command, so following the system must not pick it.
+        #expect(QuickActionRunner.systemTerminal(bundleIdentifier: "dev.warp.Warp-Stable") == .terminal)
+    }
+
+    @Test("Falls back to Terminal when the chosen terminal is not installed")
+    func fallsBackWhenNotInstalled() {
+        for terminal in TerminalApp.allCases where terminal != .system {
+            #expect(QuickActionRunner.resolveTerminal(terminal, isInstalled: { _ in true }) == terminal)
+            #expect(QuickActionRunner.resolveTerminal(terminal, isInstalled: { _ in false }) == .terminal)
+        }
     }
 
     @Test("Default settings follow the system terminal and minimal menu bar")

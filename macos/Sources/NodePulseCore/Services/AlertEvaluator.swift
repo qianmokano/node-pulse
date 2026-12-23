@@ -53,7 +53,7 @@ public struct AlertEvaluator: Sendable {
                     nodeName: node.name,
                     kind: .offline,
                     title: "\(node.name) 已离线",
-                    body: reason
+                    body: reason.message
                 ))
             }
             return emitted

@@ -31,6 +31,13 @@ struct NodeDetailView: View {
     }
 
     var body: some View {
+        // Values also go stale while nothing arrives, so this cannot rely on state changes alone.
+        TimelineView(.periodic(from: .now, by: 5)) { context in
+            content(now: max(context.date, .now))
+        }
+    }
+
+    private func content(now: Date) -> some View {
         Group {
             if let snapshot = state.snapshot {
                 ScrollView {
@@ -48,7 +55,7 @@ struct NodeDetailView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .staleData(state.offlineReason != nil)
+                    .staleData(state.offlineReason != nil || state.isSnapshotOutdated(now: now))
                 }
                 .scrollEdgeEffectStyle(.soft, for: .all)
             } else {
@@ -56,14 +63,14 @@ struct NodeDetailView: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            floatingTopChrome
+            floatingTopChrome(now: now)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             floatingQuickActionsDock
         }
     }
 
-    private var floatingTopChrome: some View {
+    private func floatingTopChrome(now: Date) -> some View {
         VStack(spacing: 9) {
             HStack(spacing: 8) {
                 Button(action: onBack) {
@@ -123,18 +130,30 @@ struct NodeDetailView: View {
                 HStack(spacing: 6) {
                     OfflineNoticeView(reason: reason, lastUpdated: state.snapshotUpdated)
                     Spacer(minLength: 4)
-                    Button(reason.contains("Token") ? "配置 Token" : "重试") {
-                        if reason.contains("Token") {
-                            onEdit()
-                        } else {
-                            appState.refreshAllNow()
+                    Group {
+                        switch reason.kind {
+                        case .token: Button("配置 Token", action: onEdit)
+                        case .address: Button("修改地址", action: onEdit)
+                        case .other: retryButton
                         }
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
                     .controlSize(.mini)
-                    .disabled(appState.isRefreshing)
                 }
+            } else if state.isSnapshotOutdated(now: now), let updated = state.snapshotUpdated {
+                HStack(spacing: 5) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .foregroundStyle(.orange)
+                    Text("\(MetricFormatting.age(since: updated, now: now))更新")
+                        .fontWeight(.semibold)
+                    Text("正在获取最新数据…")
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .font(.pulse(.body))
+                .lineLimit(1)
+                .accessibilityElement(children: .combine)
             }
         }
         .padding(.horizontal, 14)
@@ -197,25 +216,29 @@ struct NodeDetailView: View {
         .padding(.bottom, 12)
     }
 
+    private var retryButton: some View {
+        Button("重试") {
+            appState.refreshNow(node: node)
+        }
+        .disabled(appState.refreshingNodeIDs.contains(node.id))
+    }
+
     @ViewBuilder
     private var detailPlaceholder: some View {
         if case .offline(let reason) = state.status {
             ContentUnavailableView {
                 Label("节点离线", systemImage: "wifi.slash")
             } description: {
-                Text(reason)
+                Text(reason.message)
             } actions: {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         Button("配置节点 / Token", action: onEdit)
                             .buttonStyle(.glassProminent)
                             .buttonBorderShape(.capsule)
-                        Button("重试") {
-                            appState.refreshAllNow()
-                        }
-                        .disabled(appState.isRefreshing)
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.capsule)
+                        retryButton
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.capsule)
                     }
                 }
             }
