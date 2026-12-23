@@ -2,7 +2,7 @@
 
 The agent and the app are versioned separately.
 
-## App (unreleased)
+## App 0.1.1
 
 - Added an app icon and a matching menu bar and panel icon.
 - SSH now opens in the system's default terminal unless you pick one in Settings. Added Otty.
