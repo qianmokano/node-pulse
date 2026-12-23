@@ -35,6 +35,12 @@ public final class AppState {
 
     private var streamTasks: [UUID: Task<Void, Never>] = [:]
     private var pollTasks: [UUID: Task<Void, Never>] = [:]
+    /// Bumped by every edit, so results requested with an older address or token can be told apart.
+    private var nodeRevisions: [UUID: Int] = [:]
+    private var streamRetryDelays: [UUID: Double] = [:]
+    /// Streams sitting out their retry delay. A successful refresh reconnects these at once.
+    private var waitingStreamIDs: Set<UUID> = []
+    private var openingSSHNodeIDs: Set<UUID> = []
     private var isSleeping = false
     private var toastTask: Task<Void, Never>?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -101,15 +107,15 @@ public final class AppState {
     }
 
     public func refreshAllNow() {
-        let targets = enabledNodes.map { ($0, tokenStore.loadToken(for: $0.id) ?? "") }
+        let targets = enabledNodes.map(makeTarget)
         guard !isRefreshing, !targets.isEmpty else { return }
         isRefreshing = true
         let fullSnapshot = isPopoverVisible
         Task {
             let failedIDs = await withTaskGroup(of: UUID?.self) { group in
-                for (node, token) in targets {
+                for target in targets {
                     group.addTask {
-                        await self.fetchOnce(node: node, token: token, fullSnapshot: fullSnapshot) ? nil : node.id
+                        await self.fetchOnce(target, fullSnapshot: fullSnapshot) ? nil : target.node.id
                     }
                 }
                 var failedIDs: Set<UUID> = []
@@ -117,9 +123,12 @@ public final class AppState {
                 return failedIDs
             }
             isRefreshing = false
-            // Nodes deleted during the refresh are left out of the result.
-            let remaining = targets.map(\.0).filter(isKnown)
-            let failed = remaining.count { failedIDs.contains($0.id) }
+            // Nodes deleted or edited during the refresh are left out of the result.
+            let remaining = targets.filter(isCurrent)
+            let failed = remaining.count { failedIDs.contains($0.node.id) }
+            for target in remaining where !failedIDs.contains(target.node.id) {
+                reconnectWaitingStream(for: target.node)
+            }
             guard !remaining.isEmpty else { return }
             if failed == 0 {
                 showToast("已刷新 \(remaining.count) 个节点")
@@ -132,13 +141,15 @@ public final class AppState {
     /// Refreshes one node, so its result does not wait for or depend on the others.
     public func refreshNow(node: NodeConfig) {
         guard refreshingNodeIDs.insert(node.id).inserted else { return }
-        let token = tokenStore.loadToken(for: node.id) ?? ""
+        let target = makeTarget(for: node)
         let fullSnapshot = isPopoverVisible
         Task {
-            let succeeded = await fetchOnce(node: node, token: token, fullSnapshot: fullSnapshot)
+            let succeeded = await fetchOnce(target, fullSnapshot: fullSnapshot)
+            // After an edit, the node's refreshing state belongs to a newer request.
+            guard isCurrent(target) else { return }
             refreshingNodeIDs.remove(node.id)
-            guard isKnown(node) else { return }
             if succeeded {
+                reconnectWaitingStream(for: node)
                 showToast("已刷新 \(node.name)")
             } else {
                 showToast("\(node.name) 刷新失败", isError: true)
@@ -176,6 +187,8 @@ public final class AppState {
             try? tokenStore.saveToken(token, for: updated.id)
         }
         configStore.saveNodes(nodes)
+        nodeRevisions[updated.id, default: 0] += 1
+        refreshingNodeIDs.remove(updated.id)
         restartMonitor(for: updated)
     }
 
@@ -183,6 +196,8 @@ public final class AppState {
         cancelTasks(for: id)
         nodes.removeAll { $0.id == id }
         runtimeStates.removeValue(forKey: id)
+        nodeRevisions.removeValue(forKey: id)
+        refreshingNodeIDs.remove(id)
         if selectedNodeID == id {
             selectedNodeID = nil
         }
@@ -231,15 +246,20 @@ public final class AppState {
     }
 
     public func openSSH(for node: NodeConfig) {
-        do {
-            updateActiveTerminal()
-            let terminal = activeTerminal
-            try QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: terminal)
-            showToast(terminal.canRunCommands
-                ? "已在 \(terminal.title) 打开 SSH"
-                : "SSH 命令已复制，请在 \(terminal.title) 中粘贴")
-        } catch {
-            showToast(error.localizedDescription, isError: true)
+        // Repeated clicks while macOS asks for permission must not open several windows afterwards.
+        guard openingSSHNodeIDs.insert(node.id).inserted else { return }
+        updateActiveTerminal()
+        let terminal = activeTerminal
+        Task {
+            defer { openingSSHNodeIDs.remove(node.id) }
+            do {
+                try await QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: terminal)
+                showToast(terminal.canRunCommands
+                    ? "已在 \(terminal.title) 打开 SSH"
+                    : "SSH 命令已复制，请在 \(terminal.title) 中粘贴")
+            } catch {
+                showToast(error.localizedDescription, isError: true)
+            }
         }
     }
 
@@ -288,19 +308,24 @@ public final class AppState {
             runtimeStates[node.id] = NodeRuntimeState()
         }
 
-        let token = tokenStore.loadToken(for: node.id) ?? ""
+        let target = makeTarget(for: node)
         if isPopoverVisible {
-            startSSEMonitor(node: node, token: token)
+            startSSEMonitor(target)
         } else {
-            startBackgroundPoll(node: node, token: token)
+            startBackgroundPoll(target)
         }
     }
 
-    private func startSSEMonitor(node: NodeConfig, token: String) {
+    private func reconnectWaitingStream(for node: NodeConfig) {
+        guard waitingStreamIDs.contains(node.id) else { return }
+        restartMonitor(for: node)
+    }
+
+    private func startSSEMonitor(_ target: MonitorTarget) {
+        let node = target.node
         let interval = settings.activeStreamSeconds
         streamTasks[node.id] = Task { [weak self] in
             guard let self else { return }
-            var backoffSecs = 1.0
             while !Task.isCancelled {
                 await MainActor.run {
                     if self.runtimeStates[node.id]?.effectiveSummary == nil {
@@ -308,25 +333,31 @@ public final class AppState {
                     }
                 }
                 do {
-                    try await self.client.stream(node: node, token: token, intervalSeconds: interval) { message in
+                    try await self.client.stream(node: node, token: target.token, intervalSeconds: interval) { message in
                         await MainActor.run {
-                            self.handleStreamMessage(node: node, message: message)
+                            self.handleStreamMessage(target, message: message)
                         }
                     }
-                    backoffSecs = 1.0
                 } catch {
                     if Task.isCancelled { break }
-                    await MainActor.run {
-                        self.markOffline(node: node, reason: OfflineReason(error: error))
-                    }
-                    try? await Task.sleep(for: .seconds(backoffSecs))
-                    backoffSecs = min(backoffSecs * 2.0, 30.0)
+                    self.markOffline(target, reason: OfflineReason(error: error))
                 }
+                // Also wait after a stream that ended normally, or a server that closes every
+                // connection would be hit in a tight loop. Received data resets the delay.
+                if Task.isCancelled { break }
+                let delay = self.streamRetryDelays[node.id] ?? 1
+                self.streamRetryDelays[node.id] = min(delay * 2, 30)
+                self.waitingStreamIDs.insert(node.id)
+                try? await Task.sleep(for: .seconds(delay))
+                // Once cancelled, the waiting state belongs to the monitor that replaced this one.
+                if Task.isCancelled { break }
+                self.waitingStreamIDs.remove(node.id)
             }
         }
     }
 
-    private func startBackgroundPoll(node: NodeConfig, token: String) {
+    private func startBackgroundPoll(_ target: MonitorTarget) {
+        let node = target.node
         let interval = (settings.menuBarDisplayMode == .pinnedSummary && node.id == pinnedNode?.id)
             ? max(2.0, settings.pinnedPollSeconds)
             : max(5.0, settings.backgroundPollSeconds)
@@ -334,38 +365,56 @@ public final class AppState {
         pollTasks[node.id] = Task { [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                await self.fetchOnce(node: node, token: token, fullSnapshot: false)
+                await self.fetchOnce(target, fullSnapshot: false)
                 try? await Task.sleep(for: .seconds(interval))
             }
         }
     }
 
     @discardableResult
-    private func fetchOnce(node: NodeConfig, token: String, fullSnapshot: Bool) async -> Bool {
+    private func fetchOnce(_ target: MonitorTarget, fullSnapshot: Bool) async -> Bool {
         do {
             if fullSnapshot {
-                let (snap, rtt) = try await client.fetchSnapshot(node: node, token: token)
-                applySnapshot(node: node, snapshot: snap, rttMs: rtt)
+                let (snap, rtt) = try await client.fetchSnapshot(node: target.node, token: target.token)
+                applySnapshot(target, snapshot: snap, rttMs: rtt)
             } else {
-                let (summary, rtt) = try await client.fetchSummary(node: node, token: token)
-                applySummary(node: node, summary: summary, rttMs: rtt)
+                let (summary, rtt) = try await client.fetchSummary(node: target.node, token: target.token)
+                applySummary(target, summary: summary, rttMs: rtt)
             }
             return true
         } catch {
             if !Task.isCancelled {
-                markOffline(node: node, reason: OfflineReason(error: error))
+                markOffline(target, reason: OfflineReason(error: error))
             }
             return false
         }
     }
 
-    /// A request can finish after its node was deleted. Its result must not bring the node's state back.
-    private func isKnown(_ node: NodeConfig) -> Bool {
-        nodes.contains { $0.id == node.id }
+    /// What a request is sent with, and the node revision that was read from.
+    private struct MonitorTarget: Sendable {
+        let node: NodeConfig
+        let token: String
+        let revision: Int
     }
 
-    private func handleStreamMessage(node: NodeConfig, message: NodeStreamMessage) {
-        guard isKnown(node) else { return }
+    private func makeTarget(for node: NodeConfig) -> MonitorTarget {
+        MonitorTarget(
+            node: node,
+            token: tokenStore.loadToken(for: node.id) ?? "",
+            revision: nodeRevisions[node.id] ?? 0
+        )
+    }
+
+    /// A request can finish after its node was deleted or edited. Its result must not bring a deleted
+    /// node's state back, or describe the new address and token with an answer from the old ones.
+    private func isCurrent(_ target: MonitorTarget) -> Bool {
+        nodes.contains { $0.id == target.node.id } && (nodeRevisions[target.node.id] ?? 0) == target.revision
+    }
+
+    private func handleStreamMessage(_ target: MonitorTarget, message: NodeStreamMessage) {
+        guard isCurrent(target) else { return }
+        let node = target.node
+        streamRetryDelays.removeValue(forKey: node.id)
         switch message {
         case .bootstrap(let boot, let rttMs):
             var state = runtimeStates[node.id] ?? NodeRuntimeState()
@@ -380,12 +429,13 @@ public final class AppState {
             evaluateAlerts(for: node, state: state)
 
         case .snapshot(let snap):
-            applySnapshot(node: node, snapshot: snap, rttMs: runtimeStates[node.id]?.rttMs)
+            applySnapshot(target, snapshot: snap, rttMs: runtimeStates[node.id]?.rttMs)
         }
     }
 
-    private func applySnapshot(node: NodeConfig, snapshot: TelemetrySnapshot, rttMs: Int?) {
-        guard isKnown(node) else { return }
+    private func applySnapshot(_ target: MonitorTarget, snapshot: TelemetrySnapshot, rttMs: Int?) {
+        guard isCurrent(target) else { return }
+        let node = target.node
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
         state.status = .online
         if let rttMs { state.rttMs = rttMs }
@@ -405,8 +455,9 @@ public final class AppState {
         evaluateAlerts(for: node, state: state)
     }
 
-    private func applySummary(node: NodeConfig, summary: SummaryResponse, rttMs: Int) {
-        guard isKnown(node) else { return }
+    private func applySummary(_ target: MonitorTarget, summary: SummaryResponse, rttMs: Int) {
+        guard isCurrent(target) else { return }
+        let node = target.node
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
         state.status = .online
         state.rttMs = rttMs
@@ -416,8 +467,9 @@ public final class AppState {
         evaluateAlerts(for: node, state: state)
     }
 
-    private func markOffline(node: NodeConfig, reason: OfflineReason) {
-        guard isKnown(node) else { return }
+    private func markOffline(_ target: MonitorTarget, reason: OfflineReason) {
+        guard isCurrent(target) else { return }
+        let node = target.node
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
         state.status = .offline(reason)
         runtimeStates[node.id] = state
@@ -445,6 +497,8 @@ public final class AppState {
     private func cancelTasks(for nodeID: UUID) {
         streamTasks.removeValue(forKey: nodeID)?.cancel()
         pollTasks.removeValue(forKey: nodeID)?.cancel()
+        streamRetryDelays.removeValue(forKey: nodeID)
+        waitingStreamIDs.remove(nodeID)
     }
 
     private func cancelAllTasks() {
@@ -452,6 +506,8 @@ public final class AppState {
         for task in pollTasks.values { task.cancel() }
         streamTasks.removeAll()
         pollTasks.removeAll()
+        streamRetryDelays.removeAll()
+        waitingStreamIDs.removeAll()
     }
 
     private func applyLaunchAtLogin(_ enabled: Bool) {

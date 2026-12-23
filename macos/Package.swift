@@ -28,7 +28,7 @@ let package = Package(
         ),
         .testTarget(
             name: "NodePulseTests",
-            dependencies: ["NodePulseCore"],
+            dependencies: ["NodePulse", "NodePulseCore"],
             path: "Tests/NodePulseTests"
         )
     ]

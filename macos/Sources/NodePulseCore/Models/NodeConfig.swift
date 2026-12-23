@@ -206,10 +206,11 @@ public struct OfflineReason: Sendable, Equatable {
     }
 
     public init(error: any Error) {
-        let kind: Kind = switch error as? NodeClientError {
-        case .missingToken, .unauthorized: .token
-        case .invalidEndpoint, .insecurePublicHTTP: .address
-        case .httpStatus, nil: .other
+        let kind: Kind = switch error {
+        case NodeClientError.missingToken, NodeClientError.unauthorized: .token
+        case NodeClientError.invalidEndpoint, NodeClientError.insecurePublicHTTP,
+             SSHTunnelError.invalidTarget: .address
+        default: .other
         }
         self.init(kind: kind, message: error.localizedDescription)
     }

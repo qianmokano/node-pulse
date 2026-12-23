@@ -25,11 +25,25 @@ public actor SSHTunnelManager {
         let remotePort: Int
         let localPort: UInt16
         let process: Process
+        /// Shared by every caller, so none gets the URL before the port accepts connections.
+        let startup: Task<Void, any Error>
+
+        var url: URL { URL(string: "http://127.0.0.1:\(localPort)")! }
     }
 
     private var tunnels: [UUID: ActiveTunnel] = [:]
 
-    public init() {}
+    private let sshExecutable: URL
+    private let startupTimeout: Duration
+
+    /// The timeout is longer than ssh's own `ConnectTimeout`, which does not cover authentication.
+    public init(
+        sshExecutable: URL = URL(fileURLWithPath: "/usr/bin/ssh"),
+        startupTimeout: Duration = .seconds(20)
+    ) {
+        self.sshExecutable = sshExecutable
+        self.startupTimeout = startupTimeout
+    }
 
     public func ensureTunnel(nodeID: UUID, sshHost: String, remotePort: Int) async throws -> URL {
         let trimmedHost = sshHost.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -41,7 +55,8 @@ public actor SSHTunnelManager {
            existing.sshHost == trimmedHost,
            existing.remotePort == remotePort,
            existing.process.isRunning {
-            return URL(string: "http://127.0.0.1:\(existing.localPort)")!
+            try await existing.startup.value
+            return existing.url
         }
 
         stopTunnel(nodeID: nodeID)
@@ -51,7 +66,7 @@ public actor SSHTunnelManager {
         }
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        process.executableURL = sshExecutable
         var args: [String] = [
             "-N",
             "-o", "BatchMode=yes",
@@ -74,29 +89,49 @@ public actor SSHTunnelManager {
             throw SSHTunnelError.startupFailed(error.localizedDescription)
         }
 
-        tunnels[nodeID] = ActiveTunnel(
+        let tunnel = ActiveTunnel(
             sshHost: trimmedHost,
             remotePort: remotePort,
             localPort: localPort,
-            process: process
+            process: process,
+            startup: Task {
+                try await waitUntilListening(
+                    nodeID: nodeID, process: process, stderrPipe: stderrPipe, localPort: localPort
+                )
+            }
         )
+        tunnels[nodeID] = tunnel
+        try await tunnel.startup.value
+        return tunnel.url
+    }
 
-        // Wait briefly for the local forwarding socket to open (up to ~3 seconds).
-        for _ in 0..<30 {
+    private func waitUntilListening(
+        nodeID: UUID, process: Process, stderrPipe: Pipe, localPort: UInt16
+    ) async throws {
+        let deadline = ContinuousClock.now + startupTimeout
+        while ContinuousClock.now < deadline {
             if !process.isRunning {
                 let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
                 let errText = String(data: errData, encoding: .utf8)?
                     .trimmingCharacters(in: .whitespacesAndNewlines) ?? "ssh exited"
-                tunnels.removeValue(forKey: nodeID)
+                forget(process, nodeID: nodeID)
                 throw SSHTunnelError.startupFailed(errText)
             }
             if isLocalPortListening(port: localPort) {
-                return URL(string: "http://127.0.0.1:\(localPort)")!
+                return
             }
             try await Task.sleep(for: .milliseconds(100))
         }
 
-        return URL(string: "http://127.0.0.1:\(localPort)")!
+        forget(process, nodeID: nodeID)
+        process.terminate()
+        throw SSHTunnelError.startupFailed("连接超时")
+    }
+
+    /// The node may already have a newer tunnel, which must stay tracked.
+    private func forget(_ process: Process, nodeID: UUID) {
+        guard tunnels[nodeID]?.process === process else { return }
+        tunnels.removeValue(forKey: nodeID)
     }
 
     public func stopTunnel(nodeID: UUID) {

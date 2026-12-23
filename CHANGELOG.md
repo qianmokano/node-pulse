@@ -17,6 +17,12 @@ The agent and the app are versioned separately.
 - Offline nodes now show the reason and the age of their last values, which are dimmed.
 - Node details no longer show old values as live after the panel is reopened.
 - Fixed a deleted node still sending an offline alert if it was being refreshed.
+- Fixed an edited node being shown offline by a request sent before the edit.
+- Live values now resume right after a successful retry, instead of up to 30 seconds later.
+- Fixed constant reconnecting when the address answers with something other than node data.
+- Fixed false offline states while an SSH tunnel is still starting.
+- The app no longer freezes while the terminal opens or macOS asks for automation permission.
+- An invalid SSH host now offers to edit the address.
 - The load bar now accounts for the number of CPU cores.
 - Refresh now reports its result once every node has answered or failed.
 - Deleting a node now asks for confirmation.

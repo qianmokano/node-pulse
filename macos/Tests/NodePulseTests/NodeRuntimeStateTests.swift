@@ -61,6 +61,8 @@ struct NodeRuntimeStateTests {
         #expect(OfflineReason(error: NodeClientError.unauthorized).kind == .token)
         #expect(OfflineReason(error: NodeClientError.insecurePublicHTTP("example.com")).kind == .address)
         #expect(OfflineReason(error: NodeClientError.invalidEndpoint).kind == .address)
+        #expect(OfflineReason(error: SSHTunnelError.invalidTarget("a;b")).kind == .address)
+        #expect(OfflineReason(error: SSHTunnelError.startupFailed("Connection refused")).kind == .other)
         #expect(OfflineReason(error: NodeClientError.httpStatus(500)).kind == .other)
         #expect(OfflineReason(error: URLError(.timedOut)).kind == .other)
     }

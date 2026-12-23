@@ -6,6 +6,7 @@ public enum NodeClientError: Error, LocalizedError, Sendable {
     case missingToken
     case unauthorized
     case httpStatus(Int)
+    case noStreamData
 
     public var errorDescription: String? {
         switch self {
@@ -15,6 +16,7 @@ public enum NodeClientError: Error, LocalizedError, Sendable {
         case .missingToken: return "未配置访问 Token"
         case .unauthorized: return "Token 验证失败（401）"
         case .httpStatus(let code): return "HTTP \(code)"
+        case .noStreamData: return "连接已关闭，未收到节点数据"
         }
     }
 }
@@ -145,6 +147,7 @@ public actor NodeStreamClient {
         return (snapshot, rttMs)
     }
 
+    /// Throws `noStreamData` if the response ends without a valid event, such as a web page from a proxy.
     public func stream(
         node: NodeConfig,
         token: String,
@@ -176,6 +179,7 @@ public actor NodeStreamClient {
 
         var parser = SSEParser()
         let decoder = JSONDecoder()
+        var receivedData = false
 
         for try await byte in bytes {
             if let event = parser.feed(byte: byte) {
@@ -184,10 +188,12 @@ public actor NodeStreamClient {
                 switch event.event {
                 case "bootstrap":
                     if let boot = try? decoder.decode(BootstrapEvent.self, from: payload) {
+                        receivedData = true
                         await onMessage(.bootstrap(boot, rttMs: rttMs))
                     }
                 case "snapshot":
                     if let snap = try? decoder.decode(TelemetrySnapshot.self, from: payload) {
+                        receivedData = true
                         await onMessage(.snapshot(snap))
                     }
                 default:
@@ -195,6 +201,7 @@ public actor NodeStreamClient {
                 }
             }
         }
+        if !receivedData { throw NodeClientError.noStreamData }
     }
 
     private func validateHTTPResponse(_ response: URLResponse) throws {
