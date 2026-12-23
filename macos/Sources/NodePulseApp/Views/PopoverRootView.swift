@@ -9,7 +9,7 @@ struct PopoverRootView: View {
     @State private var editingNode: NodeConfig?
     @State private var showingTailscaleImport = false
     @State private var showingAgentInstaller = false
-    @State private var refreshTrigger = 0
+    @State private var deletingNode: NodeConfig?
     @State private var headerHeight: CGFloat = 48
     @State private var cardsHeight: CGFloat?
 
@@ -61,7 +61,7 @@ struct PopoverRootView: View {
                     Image(systemName: appState.toastIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .foregroundStyle(appState.toastIsError ? .orange : .green)
                     Text(toast)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.pulse(.body, weight: .medium))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
@@ -74,6 +74,10 @@ struct PopoverRootView: View {
         .frame(width: 416, height: popoverHeight)
         .animation(.snappy(duration: 0.24), value: popoverHeight)
         .containerShape(.rect(cornerRadius: 22))
+        .environment(\.alertThresholds, AlertThresholds(
+            cpu: appState.settings.cpuAlertThreshold,
+            disk: appState.settings.diskAlertThreshold
+        ))
         .sheet(isPresented: $showingAddSheet) {
             NodeEditorSheet(appState: appState, existingNode: nil)
         }
@@ -86,6 +90,7 @@ struct PopoverRootView: View {
         .sheet(isPresented: $showingAgentInstaller) {
             AgentInstallSheet()
         }
+        .nodeDeletionAlert(node: $deletingNode) { appState.deleteNode(id: $0.id) }
     }
 
     private var nodeListScreen: some View {
@@ -109,7 +114,7 @@ struct PopoverRootView: View {
                                 onCopyIP: { appState.copyAddress(for: node) },
                                 onTogglePin: { appState.togglePin(nodeID: node.id) },
                                 onEdit: { editingNode = node },
-                                onDelete: { appState.deleteNode(id: node.id) }
+                                onDelete: { deletingNode = node }
                             )
                         }
                     }
@@ -135,7 +140,7 @@ struct PopoverRootView: View {
                     .foregroundStyle(.primary)
                     .accessibilityHidden(true)
                 Text("NodePulse")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.pulse(.title, weight: .semibold, design: .rounded))
             }
 
             if !appState.enabledNodes.isEmpty {
@@ -146,7 +151,7 @@ struct PopoverRootView: View {
                         .fill(tint)
                         .frame(width: 6.5, height: 6.5)
                     Text("\(appState.onlineCount)/\(appState.enabledNodes.count) 在线")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.pulse(.caption, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                 }
@@ -160,18 +165,18 @@ struct PopoverRootView: View {
             GlassEffectContainer(spacing: 6) {
                 HStack(spacing: 6) {
                     Button {
-                        refreshTrigger += 1
                         appState.refreshAllNow()
                     } label: {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 12, weight: .semibold))
-                            .symbolEffect(.bounce, value: refreshTrigger)
+                            .symbolEffect(.rotate, options: .repeating, isActive: appState.isRefreshing)
                             .frame(width: 28, height: 28)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .glassEffect(.regular.interactive(), in: .circle)
                     .keyboardShortcut("r", modifiers: .command)
+                    .disabled(appState.isRefreshing || appState.enabledNodes.isEmpty)
                     .help("立即刷新全部节点 (⌘R)")
 
                     Menu {
@@ -257,7 +262,7 @@ struct PopoverRootView: View {
                 showingAgentInstaller = true
             }
             .buttonStyle(.link)
-            .font(.caption)
+            .font(.pulse(.caption))
             .padding(.top, 4)
         }
         .padding(.horizontal, 20)

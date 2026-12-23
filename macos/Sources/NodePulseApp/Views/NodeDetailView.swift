@@ -48,6 +48,7 @@ struct NodeDetailView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
+                    .staleData(state.offlineReason != nil)
                 }
                 .scrollEdgeEffectStyle(.soft, for: .all)
             } else {
@@ -67,7 +68,7 @@ struct NodeDetailView: View {
             HStack(spacing: 8) {
                 Button(action: onBack) {
                     Label("返回", systemImage: "chevron.left")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.pulse(.body, weight: .semibold))
                 }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.capsule)
@@ -78,11 +79,11 @@ struct NodeDetailView: View {
                     HStack(spacing: 5) {
                         StatusDotView(isOnline: state.status.isOnline, isConnecting: state.status == .connecting)
                         Text(node.name)
-                            .font(.system(size: 13.5, weight: .semibold, design: .rounded))
+                            .font(.pulse(.title, weight: .semibold, design: .rounded))
                             .lineLimit(1)
                     }
                     Text(node.connection.displayAddress)
-                        .font(.system(size: 10))
+                        .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -91,7 +92,7 @@ struct NodeDetailView: View {
 
                 if let rtt = state.rttMs, state.status.isOnline {
                     Text("\(rtt) ms")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .font(.pulse(.caption, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .contentTransition(.numericText())
                         .padding(.horizontal, 8)
@@ -116,6 +117,25 @@ struct NodeDetailView: View {
                 label: tabLabel,
                 icon: \.symbolName
             )
+
+            // Without a snapshot the placeholder already explains the problem.
+            if state.snapshot != nil, let reason = state.offlineReason {
+                HStack(spacing: 6) {
+                    OfflineNoticeView(reason: reason, lastUpdated: state.snapshotUpdated)
+                    Spacer(minLength: 4)
+                    Button(reason.contains("Token") ? "配置 Token" : "重试") {
+                        if reason.contains("Token") {
+                            onEdit()
+                        } else {
+                            appState.refreshAllNow()
+                        }
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.mini)
+                    .disabled(appState.isRefreshing)
+                }
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 11)
@@ -129,7 +149,7 @@ struct NodeDetailView: View {
                     appState.openSSH(for: node)
                 } label: {
                     Label("SSH · \(appState.activeTerminal.title)", systemImage: "terminal")
-                        .font(.system(size: 11.5, weight: .semibold))
+                        .font(.pulse(.body, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
@@ -193,6 +213,7 @@ struct NodeDetailView: View {
                         Button("重试") {
                             appState.refreshAllNow()
                         }
+                        .disabled(appState.isRefreshing)
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
                     }
@@ -203,7 +224,7 @@ struct NodeDetailView: View {
             VStack(spacing: 10) {
                 ProgressView()
                 Text("正在加载实时遥测快照…")
-                    .font(.caption)
+                    .font(.pulse(.caption))
                     .foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

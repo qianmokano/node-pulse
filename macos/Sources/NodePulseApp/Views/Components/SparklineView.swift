@@ -25,8 +25,8 @@ struct SparklineView: View {
                 .frame(height: height)
                 .overlay {
                     Text("采样中…")
-                        .font(.system(size: 9, weight: .medium))
-                        .foregroundStyle(.tertiary)
+                        .font(.pulse(.caption, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
         } else {
             let indexed = Array(points.enumerated())

@@ -11,6 +11,14 @@ The agent and the app are versioned separately.
 - The CPU chart on each card is labeled and scales to its recent peak.
 - Fixed the SSH button failing with a syntax error when iTerm2 is installed as `iTerm.app`.
 - Error messages no longer show a green check mark, and stay visible longer.
+- Fixed menu bar numbers and alerts using old values after the panel was closed.
+- Offline nodes now show the reason and the age of their last values, which are dimmed.
+- The load bar now accounts for the number of CPU cores.
+- Refresh now reports its result once every node has answered or failed.
+- Deleting a node now asks for confirmation.
+- Colors in node details now follow the same rule as the cards, and match your alert thresholds.
+- Node details always show disk usage at the top, also on machines with a GPU.
+- Small text is larger, and processes and containers are now compact lists.
 
 ## Agent 0.1.2
 

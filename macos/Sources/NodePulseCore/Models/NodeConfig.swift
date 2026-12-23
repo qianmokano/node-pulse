@@ -203,10 +203,25 @@ public struct NodeRuntimeState: Sendable, Equatable {
     public var summary: SummaryResponse?
     public var history: [HistoryPoint] = []
     public var lastUpdated: Date?
+    /// Background polls refresh only the summary, so the snapshot can be older than `lastUpdated`.
+    public var snapshotUpdated: Date?
 
     public init() {}
 
+    /// Every update writes `summary`, while `snapshot` stops changing once the panel closes.
     public var effectiveSummary: SummaryResponse? {
-        snapshot?.toSummary() ?? summary
+        summary ?? snapshot?.toSummary()
+    }
+
+    public var offlineReason: String? {
+        if case .offline(let reason) = status { return reason }
+        return nil
+    }
+
+    /// 1-minute load relative to the core count; nil until a snapshot has reported the cores.
+    public var loadPercent: Double? {
+        guard let load = effectiveSummary?.load1,
+              let cores = snapshot?.host.cpuCoresLogical, cores > 0 else { return nil }
+        return load / Double(cores) * 100
     }
 }

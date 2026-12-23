@@ -22,6 +22,7 @@ public final class AppState {
     public var isPopoverVisible: Bool = false
     public var toastMessage: String?
     public private(set) var toastIsError = false
+    public private(set) var isRefreshing = false
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore
@@ -94,13 +95,28 @@ public final class AppState {
     }
 
     public func refreshAllNow() {
-        for node in enabledNodes {
-            let token = tokenStore.loadToken(for: node.id) ?? ""
-            Task {
-                await fetchOnce(node: node, token: token, fullSnapshot: isPopoverVisible)
+        let targets = enabledNodes.map { ($0, tokenStore.loadToken(for: $0.id) ?? "") }
+        guard !isRefreshing, !targets.isEmpty else { return }
+        isRefreshing = true
+        let fullSnapshot = isPopoverVisible
+        Task {
+            let failed = await withTaskGroup(of: Bool.self) { group in
+                for (node, token) in targets {
+                    group.addTask {
+                        await self.fetchOnce(node: node, token: token, fullSnapshot: fullSnapshot)
+                    }
+                }
+                var failed = 0
+                for await succeeded in group where !succeeded { failed += 1 }
+                return failed
+            }
+            isRefreshing = false
+            if failed == 0 {
+                showToast("已刷新 \(targets.count) 个节点")
+            } else {
+                showToast("\(failed)/\(targets.count) 个节点刷新失败", isError: true)
             }
         }
-        showToast("已刷新所有节点")
     }
 
     public func shutdown() async {
@@ -256,7 +272,7 @@ public final class AppState {
             var backoffSecs = 1.0
             while !Task.isCancelled {
                 await MainActor.run {
-                    if self.runtimeStates[node.id]?.snapshot == nil {
+                    if self.runtimeStates[node.id]?.effectiveSummary == nil {
                         self.runtimeStates[node.id]?.status = .connecting
                     }
                 }
@@ -293,7 +309,8 @@ public final class AppState {
         }
     }
 
-    private func fetchOnce(node: NodeConfig, token: String, fullSnapshot: Bool) async {
+    @discardableResult
+    private func fetchOnce(node: NodeConfig, token: String, fullSnapshot: Bool) async -> Bool {
         do {
             if fullSnapshot {
                 let (snap, rtt) = try await client.fetchSnapshot(node: node, token: token)
@@ -302,10 +319,12 @@ public final class AppState {
                 let (summary, rtt) = try await client.fetchSummary(node: node, token: token)
                 applySummary(node: node, summary: summary, rttMs: rtt)
             }
+            return true
         } catch {
             if !Task.isCancelled {
                 markOffline(node: node, reason: error.localizedDescription)
             }
+            return false
         }
     }
 
@@ -319,6 +338,7 @@ public final class AppState {
             state.summary = boot.snapshot.toSummary()
             state.history = boot.history
             state.lastUpdated = Date()
+            state.snapshotUpdated = state.lastUpdated
             runtimeStates[node.id] = state
             evaluateAlerts(for: node, state: state)
 
@@ -334,6 +354,7 @@ public final class AppState {
         state.snapshot = snapshot
         state.summary = snapshot.toSummary()
         state.lastUpdated = Date()
+        state.snapshotUpdated = state.lastUpdated
 
         let point = snapshot.toHistoryPoint()
         if state.history.last?.timestamp != point.timestamp {

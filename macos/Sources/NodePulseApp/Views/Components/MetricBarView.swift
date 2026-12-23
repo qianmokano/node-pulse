@@ -2,30 +2,34 @@ import SwiftUI
 
 struct MetricBarView: View {
     let label: String
-    let percent: Double
+    /// Nil shows only `detail`, for a value whose scale is unknown.
+    let percent: Double?
     var detail: String? = nil
-    var tintOverride: Color? = nil
+    var alertAt: Double = PulseMetrics.defaultAlertPercent
 
     private var clamped: Double {
-        min(max(percent, 0), 100)
+        min(max(percent ?? 0, 0), 100)
     }
 
     private var barColor: Color {
-        tintOverride ?? PulseMetrics.thresholdColor(for: clamped)
+        PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Text(label)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.pulse(.caption, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
                 Spacer(minLength: 2)
                 Text(detail ?? String(format: "%.0f%%", clamped))
-                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    .font(.pulse(.caption, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .foregroundStyle(.primary)
+                    .fixedSize()
             }
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
@@ -44,6 +48,7 @@ struct MetricBarView: View {
                 }
             }
             .frame(height: 5.5)
+            .opacity(percent == nil ? 0 : 1)
         }
     }
 }
@@ -52,10 +57,10 @@ struct MetricRingGauge: View {
     let title: String
     let percent: Double
     let subtitle: String
-    var tint: Color? = nil
+    var alertAt: Double = PulseMetrics.defaultAlertPercent
 
     private var clamped: Double { min(max(percent, 0), 100) }
-    private var ringColor: Color { tint ?? PulseMetrics.thresholdColor(for: clamped) }
+    private var ringColor: Color { PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt) }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -75,7 +80,7 @@ struct MetricRingGauge: View {
                     .animation(.snappy(duration: 0.4), value: clamped)
 
                 Text(String(format: "%.0f%%", clamped))
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.pulse(.body, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
             }
@@ -83,12 +88,13 @@ struct MetricRingGauge: View {
 
             VStack(spacing: 1) {
                 Text(title)
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(.pulse(.caption, weight: .semibold))
                 Text(subtitle)
-                    .font(.system(size: 9.5))
+                    .font(.pulse(.caption))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .truncationMode(.middle)
             }
         }
         .frame(maxWidth: .infinity)
