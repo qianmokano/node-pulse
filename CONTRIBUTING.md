@@ -53,10 +53,26 @@ unavailable. You need:
   ```sh
   xcrun notarytool store-credentials nodepulse-notary --key AuthKey_ID.p8 --key-id ID --issuer ISSUER_ID
   ```
+- A Sparkle EdDSA signing key in your login keychain. Generate it once after building the app:
+
+  ```sh
+  cd macos
+  swift build
+  ./.build/artifacts/sparkle/Sparkle/bin/generate_keys
+  ```
+
+  Put the printed public key into `SUPublicEDKey` in `macos/Resources/Info.plist.template`.
+  Keep the private key in the keychain and never commit or export it.
 
 1. Set `CFBundleShortVersionString` in `macos/Resources/Info.plist.template`, increase
    `CFBundleVersion`, and update `CHANGELOG.md`. Push the change to `main`.
 2. Run `macos/scripts/release-app.sh` to sign and notarize the app without publishing it.
 3. Run `macos/scripts/release-app.sh --publish` to build it again and create the GitHub release.
+
+The app updates itself with [Sparkle](https://sparkle-project.org). It reads
+`https://github.com/qianmokano/node-pulse/releases/latest/download/appcast.xml`, so every release
+uploads an `appcast.xml` generated from `macos/build/sparkle/`. That folder keeps the archives used to
+build the feed and is not committed. `CFBundleVersion` must increase with each release for Sparkle to
+offer the update.
 
 Contributions are licensed under the [MIT License](LICENSE).

@@ -16,6 +16,7 @@ streams live metrics from `pulse-agent`, a small Rust daemon running on each Lin
 - Finds nodes from your Tailscale peers
 - Alerts for high CPU, a nearly full disk, and unhealthy containers
 - One-click SSH in your default terminal
+- Automatic updates powered by Sparkle, with manual checks in Settings
 - Tokens are stored in the macOS Keychain
 
 The app interface is currently in Simplified Chinese only.

@@ -205,6 +205,11 @@ struct PopoverRootView: View {
                     .help("添加或导入远端节点")
 
                     Menu {
+                        Button("检查更新…", systemImage: "arrow.triangle.2.circlepath") {
+                            appState.updates.checkForUpdates()
+                        }
+                        .disabled(!appState.updates.isAvailable || !appState.updates.canCheckForUpdates)
+                        Divider()
                         Button("设置…", systemImage: "gearshape") {
                             NSApp.activate(ignoringOtherApps: true)
                             openSettings()
