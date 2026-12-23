@@ -47,6 +47,22 @@ struct TelemetryDecodingTests {
         #expect(snap.docker.containers.first?.health == "healthy")
     }
 
+    @Test("Accepts agents that do not report stale values")
+    func decodesOlderAgents() throws {
+        for name in ["snapshot-macos.json", "summary.json"] {
+            let data = try Data(contentsOf: fixturesDir().appendingPathComponent(name))
+            var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(json.removeValue(forKey: "disksStale") != nil)
+            #expect(json.removeValue(forKey: "dockerStale") != nil)
+            let older = try JSONSerialization.data(withJSONObject: json)
+            if name == "summary.json" {
+                #expect(try JSONDecoder().decode(SummaryResponse.self, from: older).disksStale == nil)
+            } else {
+                #expect(try JSONDecoder().decode(TelemetrySnapshot.self, from: older).dockerStale == nil)
+            }
+        }
+    }
+
     @Test("Formats bytes, transfer rates, and uptime cleanly")
     func formattingHelpers() {
         #expect(MetricFormatting.bytes(512) == "512 B")

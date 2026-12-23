@@ -48,7 +48,7 @@ struct NodeDetailView: View {
                         case .gpuThermal:
                             GPUThermalTabView(snapshot: snapshot, history: state.history)
                         case .docker:
-                            DockerTabView(docker: snapshot.docker)
+                            DockerTabView(docker: snapshot.docker, isStale: snapshot.dockerStale == true)
                         case .processes:
                             ProcessesTabView(processes: snapshot.topProcesses)
                         }
@@ -255,8 +255,8 @@ struct NodeDetailView: View {
     }
 
     private func tabLabel(_ tab: DetailTab) -> String {
-        if tab == .docker, let docker = state.snapshot?.docker, docker.available {
-            return "Docker \(docker.runningCount)"
+        if tab == .docker, let snapshot = state.snapshot, snapshot.docker.available, snapshot.dockerStale != true {
+            return "Docker \(snapshot.docker.runningCount)"
         }
         return tab.rawValue
     }

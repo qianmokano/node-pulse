@@ -9,6 +9,8 @@ struct DockerTabView: View {
     }
 
     let docker: DockerMetrics
+    /// The daemon no longer answers, so `docker` holds the last known values, if any.
+    let isStale: Bool
     @State private var filterMode: FilterMode = .all
 
     private var filteredContainers: [DockerContainer] {
@@ -17,11 +19,16 @@ struct DockerTabView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if isStale, docker.available {
+                Label("Docker 没有响应，以下是最后一次读数", systemImage: "clock.arrow.circlepath")
+                    .font(.pulse(.caption))
+                    .foregroundStyle(.secondary)
+            }
             if !docker.available {
                 ContentUnavailableView {
-                    Label("未检测到 Docker Daemon", systemImage: "shippingbox")
+                    Label(isStale ? "Docker 没有响应" : "未检测到 Docker Daemon", systemImage: "shippingbox")
                 } description: {
-                    Text(docker.socket.map { "Socket: \($0)" } ?? "兼容 Linux Docker、Colima、OrbStack 与 Docker Desktop")
+                    Text(isStale ? "容器状态暂时未知" : docker.socket.map { "Socket: \($0)" } ?? "兼容 Linux Docker、Colima、OrbStack 与 Docker Desktop")
                 }
                 .padding(.vertical, 24)
                 .pulseCardSurface(cornerMinimum: 14)

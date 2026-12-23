@@ -7,6 +7,8 @@ struct OverviewTabView: View {
     @Environment(\.alertThresholds) private var thresholds
     @Environment(\.isStaleData) private var isStale
 
+    private var areDisksStale: Bool { snapshot.disksStale == true }
+
     private var fullestDisk: DiskMetrics? {
         snapshot.disks.max { $0.usedPercent < $1.usedPercent }
     }
@@ -28,8 +30,8 @@ struct OverviewTabView: View {
                 )
                 MetricRingGauge(
                     title: "磁盘",
-                    percent: snapshot.maxDiskPercent,
-                    subtitle: fullestDisk?.mountPoint ?? "—",
+                    percent: areDisksStale ? nil : snapshot.maxDiskPercent,
+                    subtitle: areDisksStale ? "无响应" : (fullestDisk?.mountPoint ?? "—"),
                     alertAt: thresholds.disk
                 )
                 if let gpuPct = snapshot.primaryGpuPercent {
@@ -99,7 +101,12 @@ struct OverviewTabView: View {
             }
 
             PulseSectionCard(title: "磁盘挂载", trailing: "\(snapshot.disks.count) 卷") {
-                if snapshot.disks.isEmpty {
+                if areDisksStale {
+                    Text(snapshot.disks.isEmpty ? "磁盘没有响应，暂时无法读取" : "磁盘没有响应，以下是最后一次读数")
+                        .font(.pulse(.caption))
+                        .foregroundStyle(.secondary)
+                }
+                if snapshot.disks.isEmpty, !areDisksStale {
                     Text("未检测到物理磁盘挂载")
                         .font(.pulse(.caption))
                         .foregroundStyle(.secondary)
@@ -114,6 +121,7 @@ struct OverviewTabView: View {
                             )
                         }
                     }
+                    .environment(\.isStaleData, isStale || areDisksStale)
                 }
             }
 

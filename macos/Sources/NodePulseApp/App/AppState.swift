@@ -96,7 +96,9 @@ public final class AppState {
                 return .critical
             }
             if let sum = state.effectiveSummary {
-                if sum.cpuPercent >= settings.cpuAlertThreshold
+                // Disks or containers that cannot be read are a problem of their own.
+                if sum.disksStale == true || sum.dockerStale == true
+                    || sum.cpuPercent >= settings.cpuAlertThreshold
                     || sum.maxDiskPercent >= settings.diskAlertThreshold
                     || sum.dockerUnhealthy > 0 {
                     hasWarning = true

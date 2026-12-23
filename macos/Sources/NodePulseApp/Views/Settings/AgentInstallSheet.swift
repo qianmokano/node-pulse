@@ -17,12 +17,25 @@ struct AgentInstallSheet: View {
     @State private var copiedCommand = false
     @State private var copiedToken = false
 
-    /// Nil while the port is invalid.
+    /// Pasted tokens often come with a space or line break.
+    private var cleanToken: String {
+        token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var inputError: String? {
+        if NodeConfig.parsePort(port) == nil { return "端口必须是 1 到 65535 之间的数字" }
+        if !QuickActionRunner.isValidAgentToken(cleanToken) {
+            return "Token 至少需要 16 个字符，且不能包含空格、引号、反斜杠或中文等特殊字符"
+        }
+        return nil
+    }
+
+    /// Nil while an input is invalid.
     private var commandText: String? {
-        guard let port = NodeConfig.parsePort(port) else { return nil }
+        guard inputError == nil, let port = NodeConfig.parsePort(port) else { return nil }
         return QuickActionRunner.buildAgentInstallCommand(
             os: targetOS.key,
-            token: token,
+            token: cleanToken,
             listen: listenMode,
             port: port
         )
@@ -70,7 +83,7 @@ struct AgentInstallSheet: View {
                 .controlSize(.small)
             }
 
-            Text(commandText ?? "端口必须是 1 到 65535 之间的数字")
+            Text(commandText ?? inputError ?? "")
                 .foregroundStyle(commandText == nil ? .red : .primary)
                 .font(.system(size: 11, design: .monospaced))
                 .textSelection(.enabled)
@@ -88,9 +101,10 @@ struct AgentInstallSheet: View {
                     Spacer()
 
                     Button(copiedToken ? "已复制 Token ✓" : "复制 Token") {
-                        QuickActionRunner.copyToClipboard(token)
+                        QuickActionRunner.copyToClipboard(cleanToken)
                         copiedToken = true
                     }
+                    .disabled(!QuickActionRunner.isValidAgentToken(cleanToken))
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
 

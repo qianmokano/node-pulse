@@ -120,7 +120,12 @@ struct NodeCardView: View {
                             detail: String(format: "%.2f", summary.load1)
                         )
                     }
-                    MetricBarView(label: "磁盘", percent: summary.maxDiskPercent, alertAt: thresholds.disk)
+                    if summary.disksStale == true {
+                        MetricBarView(label: "磁盘", percent: nil, detail: "无响应")
+                            .help("Agent 暂时无法读取磁盘，用量未知")
+                    } else {
+                        MetricBarView(label: "磁盘", percent: summary.maxDiskPercent, alertAt: thresholds.disk)
+                    }
                 }
             }
 
@@ -163,7 +168,10 @@ struct NodeCardView: View {
             if let power = summary.systemPowerWatts ?? summary.socPowerWatts {
                 Label(String(format: "%.1fW", power), systemImage: "bolt.fill")
             }
-            if summary.dockerTotal > 0 {
+            if summary.dockerStale == true {
+                Label("无响应", systemImage: "shippingbox")
+                    .help("Docker 没有响应，容器状态未知")
+            } else if summary.dockerTotal > 0 {
                 Label("\(summary.dockerRunning)/\(summary.dockerTotal)", systemImage: "shippingbox")
                     .foregroundStyle(summary.dockerUnhealthy > 0 ? .red : .secondary)
                     .help(dockerHelp(summary))

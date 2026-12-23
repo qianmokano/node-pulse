@@ -108,8 +108,9 @@ public struct AlertEvaluator: Sendable {
             ))
         }
 
+        // Old values neither start nor end a problem.
         let isDiskFull = summary.maxDiskPercent >= settings.diskAlertThreshold
-        if shouldFire(isDiskFull, nodeID: node.id, kind: .highDisk, now: now) {
+        if summary.disksStale != true, shouldFire(isDiskFull, nodeID: node.id, kind: .highDisk, now: now) {
             emitted.append(NodeAlert(
                 nodeID: node.id,
                 nodeName: node.name,
@@ -119,7 +120,8 @@ public struct AlertEvaluator: Sendable {
             ))
         }
 
-        if shouldFire(summary.dockerUnhealthy > 0, nodeID: node.id, kind: .dockerUnhealthy, now: now) {
+        if summary.dockerStale != true,
+           shouldFire(summary.dockerUnhealthy > 0, nodeID: node.id, kind: .dockerUnhealthy, now: now) {
             emitted.append(NodeAlert(
                 nodeID: node.id,
                 nodeName: node.name,

@@ -62,6 +62,11 @@ The agent and the app are versioned separately.
 - The copied install command now uses the paths in the repository, and says what to do first.
 - The Tailscale import marks machines that were already added instead of adding them twice.
 - Changing an alert threshold or the terminal no longer reconnects all nodes.
+- Disks or containers that the agent cannot read now show as not responding and turn the menu bar orange,
+  instead of looking healthy and ending their alerts. Needs agent 0.1.3.
+- Addresses starting with `HTTPS://` in capitals now work, and other schemes are reported as invalid.
+- A node can no longer be saved without a valid address.
+- The install command now requires a token that the agent accepts.
 
 ## Agent 0.1.3
 

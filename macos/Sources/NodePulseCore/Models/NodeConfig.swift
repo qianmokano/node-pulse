@@ -47,13 +47,22 @@ public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
             return URL(string: "http://\(clean):\(port)")
         case .direct(let baseURL, _):
             let clean = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
-            if clean.hasPrefix("http://") || clean.hasPrefix("https://") {
-                return URL(string: clean)
+            guard let schemeEnd = clean.range(of: "://") else {
+                return URL(string: "http://\(clean)")
             }
-            return URL(string: "http://\(clean)")
+            guard ["http", "https"].contains(clean[..<schemeEnd.lowerBound].lowercased()) else { return nil }
+            return URL(string: clean)
         case .sshTunnel:
             return nil
         }
+    }
+
+    /// Whether the address could work at all, without connecting to it.
+    public var hasValidAddress: Bool {
+        if case .sshTunnel(let sshHost, _) = self {
+            return QuickActionRunner.isSafeSSHTarget(sshHost)
+        }
+        return resolvedDirectBaseURL()?.host?.isEmpty == false
     }
 
     public var usesSSHTunnel: Bool {

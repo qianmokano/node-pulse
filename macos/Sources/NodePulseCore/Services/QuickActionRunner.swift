@@ -184,6 +184,14 @@ public enum QuickActionRunner {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// Whether the agent and its installers accept `token`. They need 16 characters, write it into a quoted
+    /// string of the configuration, and compare it with an HTTP header.
+    public static func isValidAgentToken(_ token: String) -> Bool {
+        token.count >= 16 && token.unicodeScalars.allSatisfy {
+            ("!"..."~").contains($0) && $0 != "\"" && $0 != "\\"
+        }
+    }
+
     /// For the `agent` folder of the repository, after `cargo build --release`.
     /// Without a comment line, which zsh would try to run.
     public static func buildAgentInstallCommand(

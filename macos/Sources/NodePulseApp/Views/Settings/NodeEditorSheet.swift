@@ -53,13 +53,16 @@ struct NodeEditorSheet: View {
                     TextField("Tailscale IP 或 MagicDNS", text: $tailscaleHost)
                     TextField("Agent 端口", text: $tailscalePort)
                     portErrorLabel(tailscalePort)
+                    addressErrorLabel(tailscaleHost)
                 case .direct:
                     TextField("URL（如 http://192.168.1.10:9199）", text: $directURL)
                     Toggle("允许自签名 HTTPS 证书", isOn: $allowInsecureTLS)
+                    addressErrorLabel(directURL)
                 case .sshTunnel:
                     TextField("SSH 主机（支持 ~/.ssh/config 别名，如 mini）", text: $sshTunnelHost)
                     TextField("远端 Agent 本地端口", text: $sshRemotePort)
                     portErrorLabel(sshRemotePort)
+                    addressErrorLabel(sshTunnelHost)
                 }
 
                 HStack {
@@ -123,7 +126,7 @@ struct NodeEditorSheet: View {
                         }
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
-                        .disabled(isTesting || cleanToken.isEmpty || buildNodeConfig() == nil)
+                        .disabled(isTesting || cleanToken.isEmpty || !hasValidConnection)
 
                         Button("保存") {
                             save()
@@ -131,7 +134,7 @@ struct NodeEditorSheet: View {
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || buildNodeConfig() == nil)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !hasValidConnection)
                     }
                 }
             }
@@ -156,6 +159,19 @@ struct NodeEditorSheet: View {
     private func portErrorLabel(_ text: String) -> some View {
         if NodeConfig.parsePort(text) == nil {
             SettingsErrorLabel(message: "端口必须是 1 到 65535 之间的数字")
+        }
+    }
+
+    private var hasValidConnection: Bool {
+        buildNodeConfig()?.connection.hasValidAddress == true
+    }
+
+    /// An empty address needs no message, it is just not filled in yet.
+    @ViewBuilder
+    private func addressErrorLabel(_ text: String) -> some View {
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let connection = buildNodeConfig()?.connection, !connection.hasValidAddress {
+            SettingsErrorLabel(message: "地址格式无效")
         }
     }
 

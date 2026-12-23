@@ -88,6 +88,32 @@ struct AlertEvaluatorTests {
         #expect(evaluator.evaluate(node: node, state: state, settings: AppSettings(), now: woke).isEmpty)
     }
 
+    @Test("Unreadable disks and containers neither end nor start a problem")
+    func staleValuesAreSkipped() {
+        var evaluator = AlertEvaluator(sustainedSeconds: 0)
+        let node = NodeConfig(name: "vps", connection: .tailscale(host: "100.64.0.2", port: 9199))
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        func kinds(disk: Double, unhealthy: Int, isStale: Bool?, at seconds: TimeInterval) -> [AlertKind] {
+            var state = NodeRuntimeState()
+            state.status = .online
+            state.summary = SummaryResponse(
+                schemaVersion: 1, timestamp: "", hostname: "vps", os: "linux", arch: "x86_64",
+                cpuPercent: 1, memoryPercent: 1, gpuPercent: nil, maxDiskPercent: disk, disksStale: isStale,
+                load1: 0, rxBytesPerSec: 0, txBytesPerSec: 0, cpuTempC: nil, socPowerWatts: nil,
+                dockerRunning: 1, dockerTotal: 1, dockerUnhealthy: unhealthy, dockerStale: isStale, uptimeSeconds: 1
+            )
+            return evaluator.evaluate(
+                node: node, state: state, settings: AppSettings(), now: t0.addingTimeInterval(seconds)
+            ).map(\.kind)
+        }
+
+        #expect(kinds(disk: 95, unhealthy: 1, isStale: true, at: 0).isEmpty)
+        #expect(kinds(disk: 95, unhealthy: 1, isStale: nil, at: 10) == [.highDisk, .dockerUnhealthy])
+        #expect(kinds(disk: 0, unhealthy: 0, isStale: true, at: 20).isEmpty)
+        // Still the same problems, so the shorter cooldown for new ones does not apply.
+        #expect(kinds(disk: 95, unhealthy: 1, isStale: false, at: 700).isEmpty)
+    }
+
     @Test("Ignores a short CPU spike")
     func cpuMustLast() throws {
         var evaluator = AlertEvaluator()
