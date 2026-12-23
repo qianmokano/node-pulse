@@ -1,5 +1,5 @@
 import Foundation
-import NodePulseCore
+@testable import NodePulseCore
 import Testing
 
 @Suite("Tailscale Discovery Parser")
@@ -46,5 +46,30 @@ struct TailscaleDiscoveryTests {
         #expect(peers[0].relay == "hkg")
         #expect(peers[1].isSelf == true)
         #expect(peers[2].online == false)
+    }
+
+    private func makeCLI(_ body: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fake-tailscale-\(UUID().uuidString)")
+        try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    @Test("Runs the app's program as a command line tool")
+    func setsCLIEnvironment() async throws {
+        let cli = try makeCLI(#"[ "$TAILSCALE_BE_CLI" = 1 ] && echo '{"Self":{"ID":"1","HostName":"mac"}}'"#)
+        defer { try? FileManager.default.removeItem(at: cli) }
+        #expect(try await TailscaleDiscovery.readPeers(cli: cli).map(\.hostName) == ["mac"])
+    }
+
+    @Test("Gives up on a program that never answers, even if its child keeps the output open")
+    func timesOut() async throws {
+        let cli = try makeCLI("/bin/sleep 5\nexit 0")
+        defer { try? FileManager.default.removeItem(at: cli) }
+        let start = ContinuousClock.now
+        await #expect(throws: TailscaleDiscoveryError.self) {
+            try await TailscaleDiscovery.readPeers(cli: cli, timeout: .milliseconds(300))
+        }
+        #expect(ContinuousClock.now - start < .seconds(3))
     }
 }

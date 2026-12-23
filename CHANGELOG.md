@@ -43,6 +43,13 @@ The agent and the app are versioned separately.
 - Colors in node details now follow the same rule as the cards, and match your alert thresholds.
 - Node details always show disk usage at the top, also on machines with a GPU.
 - Small text is larger, and processes and containers are now compact lists.
+- Requests over plain HTTP or to private addresses no longer go through the system proxy, which could see
+  the token.
+- Fixed the Tailscale import loading forever when Tailscale's command line tool is not installed.
+- Fixed false offline alerts for SSH nodes after the Mac wakes, by reconnecting their tunnels at once.
+- Alerts are now sent once per problem, with a reminder every 6 hours, instead of every 10 minutes.
+- An agent whose data the app cannot read is now shown as offline with the reason, instead of connecting
+  forever.
 
 ## Agent 0.1.3
 

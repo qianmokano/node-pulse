@@ -1,5 +1,8 @@
 import Foundation
 
+/// The protocol version this app understands.
+public let supportedSchemaVersion = 1
+
 public struct HealthResponse: Codable, Sendable, Equatable {
     public let status: String
     public let schemaVersion: Int

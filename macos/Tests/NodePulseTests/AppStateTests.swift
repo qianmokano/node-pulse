@@ -204,4 +204,40 @@ struct AppStateTests {
         try await waitUntil { kill(pid, 0) != 0 }
         await state.shutdown()
     }
+
+    @Test("Data of an unknown protocol version is reported instead of connecting forever", arguments: [false, true])
+    func incompatibleAgent(popoverVisible: Bool) async throws {
+        func newer(_ data: Data) -> Data {
+            Data(String(decoding: data, as: UTF8.self)
+                .replacing("\"schemaVersion\": 1", with: "\"schemaVersion\": 2").replacing("\n", with: "").utf8)
+        }
+        let summary = newer(try fixture("summary.json"))
+        let snapshot = newer(try fixture("snapshot-macos.json"))
+        let stream = Data("event: bootstrap\ndata: {\"history\":[],\"snapshot\":".utf8) + snapshot + Data("}\n\n".utf8)
+        let server = try LocalServer { path, _ in .init(body: path == "/v1/stream" ? stream : summary) }
+        let state = makeState()
+        let node = NodeConfig(name: "n", connection: try await server.start())
+        state.setPopoverVisible(popoverVisible)
+        try state.upsertNode(node, token: nil)
+        try await waitUntil { state.runtimeStates[node.id]?.offlineReason != nil }
+        #expect(state.runtimeStates[node.id]?.offlineReason == OfflineReason(error: NodeClientError.incompatibleData))
+        await state.shutdown()
+        await server.stop()
+    }
+
+    @Test("Waking replaces tunnels from before sleep")
+    func wakeReplacesTunnels() async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let state = makeState(client: NodeStreamClient(tunnelManager: SSHTunnelManager(sshExecutable: ssh)))
+        let node = NodeConfig(name: "n", connection: .sshTunnel(sshHost: "silent", remotePort: 9199))
+        try state.upsertNode(node, token: nil)
+        try await waitUntil { !fakeSSHProcessIDs(ssh).isEmpty }
+        let old = try #require(fakeSSHProcessIDs(ssh).first)
+
+        state.handleSleep()
+        await state.handleWake()
+        try await waitUntil { kill(old, 0) != 0 && fakeSSHProcessIDs(ssh).count == 2 }
+        await state.shutdown()
+    }
 }

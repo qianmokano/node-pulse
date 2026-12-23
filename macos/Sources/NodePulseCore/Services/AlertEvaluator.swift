@@ -23,7 +23,8 @@ public struct NodeAlert: Sendable, Equatable {
     }
 }
 
-/// Evaluates threshold and offline alerts with per-(node, kind) cooldown to prevent spam.
+/// Alerts once when a problem starts, then only reminds while it lasts. The cooldown limits problems that
+/// keep coming and going.
 /// Being offline and high CPU must also last, because one failed request or a short spike is normal.
 public struct AlertEvaluator: Sendable {
     private struct Key: Hashable {
@@ -32,14 +33,22 @@ public struct AlertEvaluator: Sendable {
     }
 
     private let cooldownSeconds: TimeInterval
+    private let reminderSeconds: TimeInterval
     private let sustainedSeconds: TimeInterval
     private var lastFired: [Key: Date] = [:]
+    /// Ongoing problems that were already alerted.
+    private var alerted: Set<Key> = []
     /// When each ongoing condition was first seen.
     private var activeSince: [Key: Date] = [:]
 
     /// With `sustainedSeconds` above zero, a condition also needs at least two results in a row.
-    public init(cooldownSeconds: TimeInterval = 600, sustainedSeconds: TimeInterval = 15) {
+    public init(
+        cooldownSeconds: TimeInterval = 600,
+        reminderSeconds: TimeInterval = 6 * 3600,
+        sustainedSeconds: TimeInterval = 15
+    ) {
         self.cooldownSeconds = cooldownSeconds
+        self.reminderSeconds = reminderSeconds
         self.sustainedSeconds = sustainedSeconds
     }
 
@@ -51,7 +60,12 @@ public struct AlertEvaluator: Sendable {
     /// Call when a node is deleted or points to another machine.
     public mutating func forget(nodeID: UUID) {
         lastFired = lastFired.filter { $0.key.nodeID != nodeID }
+        endProblems(nodeID: nodeID)
+    }
+
+    private mutating func endProblems(nodeID: UUID) {
         activeSince = activeSince.filter { $0.key.nodeID != nodeID }
+        alerted = alerted.filter { $0.nodeID != nodeID }
     }
 
     public mutating func evaluate(
@@ -61,15 +75,14 @@ public struct AlertEvaluator: Sendable {
         now: Date = Date()
     ) -> [NodeAlert] {
         guard settings.alertsEnabled, node.isEnabled else {
-            activeSince = activeSince.filter { $0.key.nodeID != node.id }
+            endProblems(nodeID: node.id)
             return []
         }
         var emitted: [NodeAlert] = []
 
         if case .offline(let reason) = state.status {
-            _ = isSustained(false, nodeID: node.id, kind: .highCPU, now: now)
-            if isSustained(true, nodeID: node.id, kind: .offline, now: now),
-               shouldFire(nodeID: node.id, kind: .offline, now: now) {
+            _ = shouldFire(false, nodeID: node.id, kind: .highCPU, now: now)
+            if shouldFire(true, nodeID: node.id, kind: .offline, for: sustainedSeconds, now: now) {
                 emitted.append(NodeAlert(
                     nodeID: node.id,
                     nodeName: node.name,
@@ -81,11 +94,11 @@ public struct AlertEvaluator: Sendable {
             return emitted
         }
 
-        _ = isSustained(false, nodeID: node.id, kind: .offline, now: now)
+        _ = shouldFire(false, nodeID: node.id, kind: .offline, now: now)
         guard let summary = state.effectiveSummary else { return emitted }
 
-        if isSustained(summary.cpuPercent >= settings.cpuAlertThreshold, nodeID: node.id, kind: .highCPU, now: now),
-           shouldFire(nodeID: node.id, kind: .highCPU, now: now) {
+        let isCPUHigh = summary.cpuPercent >= settings.cpuAlertThreshold
+        if shouldFire(isCPUHigh, nodeID: node.id, kind: .highCPU, for: sustainedSeconds, now: now) {
             emitted.append(NodeAlert(
                 nodeID: node.id,
                 nodeName: node.name,
@@ -95,8 +108,8 @@ public struct AlertEvaluator: Sendable {
             ))
         }
 
-        if summary.maxDiskPercent >= settings.diskAlertThreshold,
-           shouldFire(nodeID: node.id, kind: .highDisk, now: now) {
+        let isDiskFull = summary.maxDiskPercent >= settings.diskAlertThreshold
+        if shouldFire(isDiskFull, nodeID: node.id, kind: .highDisk, now: now) {
             emitted.append(NodeAlert(
                 nodeID: node.id,
                 nodeName: node.name,
@@ -106,8 +119,7 @@ public struct AlertEvaluator: Sendable {
             ))
         }
 
-        if summary.dockerUnhealthy > 0,
-           shouldFire(nodeID: node.id, kind: .dockerUnhealthy, now: now) {
+        if shouldFire(summary.dockerUnhealthy > 0, nodeID: node.id, kind: .dockerUnhealthy, now: now) {
             emitted.append(NodeAlert(
                 nodeID: node.id,
                 nodeName: node.name,
@@ -120,23 +132,30 @@ public struct AlertEvaluator: Sendable {
         return emitted
     }
 
-    private mutating func isSustained(_ isActive: Bool, nodeID: UUID, kind: AlertKind, now: Date) -> Bool {
+    /// Call for every result, also when the problem is absent, so that its end is noticed.
+    private mutating func shouldFire(
+        _ isActive: Bool,
+        nodeID: UUID,
+        kind: AlertKind,
+        for minimumSeconds: TimeInterval = 0,
+        now: Date
+    ) -> Bool {
         let key = Key(nodeID: nodeID, kind: kind)
         guard isActive else {
             activeSince.removeValue(forKey: key)
+            alerted.remove(key)
             return false
         }
         let since = activeSince[key] ?? now
         activeSince[key] = since
-        return now.timeIntervalSince(since) >= sustainedSeconds
-    }
+        guard now.timeIntervalSince(since) >= minimumSeconds else { return false }
 
-    private mutating func shouldFire(nodeID: UUID, kind: AlertKind, now: Date) -> Bool {
-        let key = Key(nodeID: nodeID, kind: kind)
-        if let prev = lastFired[key], now.timeIntervalSince(prev) < cooldownSeconds {
+        let pause = alerted.contains(key) ? reminderSeconds : cooldownSeconds
+        if let previous = lastFired[key], now.timeIntervalSince(previous) < pause {
             return false
         }
         lastFired[key] = now
+        alerted.insert(key)
         return true
     }
 }

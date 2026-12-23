@@ -4,8 +4,8 @@ import Testing
 
 @Suite("Alert Evaluator")
 struct AlertEvaluatorTests {
-    @Test("Fires alerts on threshold breach and enforces cooldown")
-    func firesAndSuppressesWithinCooldown() {
+    @Test("Alerts once per problem, reminds hours later, and limits recurring problems")
+    func firesOncePerProblem() {
         var evaluator = AlertEvaluator(cooldownSeconds: 600, sustainedSeconds: 0)
         let node = NodeConfig(name: "vps-sg", connection: .tailscale(host: "100.64.0.2", port: 9199))
         let settings = AppSettings(alertsEnabled: true, cpuAlertThreshold: 90, diskAlertThreshold: 85)
@@ -37,13 +37,19 @@ struct AlertEvaluatorTests {
         let first = evaluator.evaluate(node: node, state: state, settings: settings, now: t0)
         #expect(Set(first.map(\.kind)) == [.highCPU, .highDisk, .dockerUnhealthy])
 
-        // Within cooldown: no duplicates
-        let second = evaluator.evaluate(node: node, state: state, settings: settings, now: t0.addingTimeInterval(120))
-        #expect(second.isEmpty)
+        func count(at seconds: TimeInterval, _ settings: AppSettings) -> Int {
+            evaluator.evaluate(node: node, state: state, settings: settings, now: t0.addingTimeInterval(seconds)).count
+        }
+        // Still the same problems, so only a reminder follows.
+        #expect(count(at: 601, settings) == 0)
+        #expect(count(at: 21_599, settings) == 0)
+        #expect(count(at: 21_600, settings) == 3)
 
-        // After cooldown: fires again
-        let third = evaluator.evaluate(node: node, state: state, settings: settings, now: t0.addingTimeInterval(601))
-        #expect(third.count == 3)
+        // CPU and disk recover and return: held back by the cooldown, then alerted without the reminder wait.
+        let calm = AppSettings(alertsEnabled: true, cpuAlertThreshold: 100, diskAlertThreshold: 100)
+        #expect(count(at: 21_700, calm) == 0)
+        #expect(count(at: 21_800, settings) == 0)
+        #expect(count(at: 22_200, settings) == 2)
     }
 
     @Test("Reports a node as offline only after repeated failures")

@@ -550,19 +550,31 @@ public final class AppState {
         }
     }
 
+    func handleSleep() {
+        isSleeping = true
+        cancelAllTasks()
+    }
+
+    /// Connections of ssh often die during sleep, but ssh needs up to 45 seconds to notice, and every
+    /// request through it fails until then. New tunnels work at once.
+    func handleWake() async {
+        // Cleared first, so that falling asleep again meanwhile is not undone.
+        isSleeping = false
+        await client.stopAllTunnels()
+        alertEvaluator.restartTiming()
+        restartAllMonitors()
+    }
+
     private func installWorkspaceLifecycleObservers() {
         let nc = NSWorkspace.shared.notificationCenter
         let sleepObs = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                self?.isSleeping = true
-                self?.cancelAllTasks()
+                self?.handleSleep()
             }
         }
         let wakeObs = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                self?.isSleeping = false
-                self?.alertEvaluator.restartTiming()
-                self?.restartAllMonitors()
+                await self?.handleWake()
             }
         }
         workspaceObservers = [sleepObs, wakeObs]
