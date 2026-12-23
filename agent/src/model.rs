@@ -20,10 +20,16 @@ pub struct TelemetrySnapshot {
     pub cpu: CpuMetrics,
     pub memory: MemoryMetrics,
     pub disks: Vec<DiskMetrics>,
+    /// The disks could not be read for a while, so `disks` holds the last known values, if any.
+    #[serde(default)]
+    pub disks_stale: bool,
     pub network: NetworkMetrics,
     pub gpu: GpuMetrics,
     pub thermal: ThermalMetrics,
     pub docker: DockerMetrics,
+    /// The same as `disks_stale`, for a Docker daemon that no longer answers.
+    #[serde(default)]
+    pub docker_stale: bool,
     pub top_processes: Vec<ProcessMetrics>,
 }
 
@@ -52,6 +58,7 @@ impl TelemetrySnapshot {
             memory_percent: self.memory.used_percent,
             gpu_percent,
             max_disk_percent,
+            disks_stale: self.disks_stale,
             load1: self.cpu.load1,
             rx_bytes_per_sec: self.network.rx_bytes_per_sec,
             tx_bytes_per_sec: self.network.tx_bytes_per_sec,
@@ -61,6 +68,7 @@ impl TelemetrySnapshot {
             docker_running: self.docker.running_count,
             docker_total: self.docker.running_count + self.docker.stopped_count,
             docker_unhealthy: self.docker.unhealthy_count,
+            docker_stale: self.docker_stale,
             uptime_seconds: self.host.uptime_seconds,
         }
     }
@@ -96,6 +104,9 @@ pub struct SummaryResponse {
     pub memory_percent: f64,
     pub gpu_percent: Option<f64>,
     pub max_disk_percent: f64,
+    /// `max_disk_percent` is the last known value, or 0 if there never was one.
+    #[serde(default)]
+    pub disks_stale: bool,
     pub load1: f64,
     pub rx_bytes_per_sec: u64,
     pub tx_bytes_per_sec: u64,
@@ -107,6 +118,9 @@ pub struct SummaryResponse {
     pub docker_running: u32,
     pub docker_total: u32,
     pub docker_unhealthy: u32,
+    /// The Docker counts are the last known ones.
+    #[serde(default)]
+    pub docker_stale: bool,
     pub uptime_seconds: u64,
 }
 

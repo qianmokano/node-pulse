@@ -13,6 +13,8 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 const TAILSCALE_CHECK_INTERVAL: Duration = Duration::from_secs(10);
+/// How long open connections may delay the shutdown. A client that stalls would otherwise block it.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Parser)]
 #[command(
@@ -60,7 +62,17 @@ enum Commands {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+async fn main() {
+    let result = run().await;
+    if let Err(err) = &result {
+        eprintln!("Error: {err}");
+    }
+    // Returning would wait for collectors that are stuck on a dead mount or driver, and so keep the
+    // supervisor from restarting the agent.
+    std::process::exit(i32::from(result.is_err()));
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
@@ -188,15 +200,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             };
 
-            tokio::try_join!(
-                try_join_all(listeners.into_iter().map(&serve)),
-                late_tailscale
-            )?;
-
+            let mut stopping = shutdown_rx.clone();
+            let limit = async move {
+                let _ = stopping.wait_for(|v| *v).await;
+                tokio::time::sleep(SHUTDOWN_LIMIT).await;
+            };
+            let servers = async {
+                tokio::try_join!(
+                    try_join_all(listeners.into_iter().map(&serve)),
+                    late_tailscale
+                )
+            };
+            tokio::select! {
+                result = servers => {
+                    result?;
+                    info!("pulse-agent stopped cleanly");
+                }
+                () = limit => warn!("closed connections that were still open after {SHUTDOWN_LIMIT:?}"),
+            }
             scheduler.shutdown();
-            info!("pulse-agent stopped cleanly");
-            // Returning would wait for collectors that are stuck on a dead mount or driver.
-            std::process::exit(0);
+            Ok(())
         }
     }
 }

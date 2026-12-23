@@ -102,6 +102,7 @@
         }
       }
     },
+    "disksStale": { "type": "boolean" },
     "network": {
       "type": "object",
       "required": [
@@ -202,6 +203,7 @@
         }
       }
     },
+    "dockerStale": { "type": "boolean" },
     "topProcesses": {
       "type": "array",
       "items": {

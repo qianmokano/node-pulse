@@ -40,6 +40,7 @@
       "writeBytesPerSec": 348160
     }
   ],
+  "disksStale": false,
   "network": {
     "rxBytesPerSec": 1258291,
     "txBytesPerSec": 911360,
@@ -94,6 +95,7 @@
       }
     ]
   },
+  "dockerStale": false,
   "topProcesses": [
     {
       "pid": 891,

@@ -25,6 +25,14 @@ if [[ ! -f "${BIN_SRC}" ]]; then
   exit 1
 fi
 
+# The agent refuses such tokens, and later runs would keep the broken configuration.
+if [[ ! -f "${CONFIG_FILE}" && -n "${TOKEN}" ]]; then
+  if [[ "${#TOKEN}" -lt 16 || "${TOKEN}" =~ [^[:graph:]] || "${TOKEN}" == *[\"\\]* ]]; then
+    echo "Error: the token needs at least 16 characters, without spaces, quotes or backslashes" >&2
+    exit 1
+  fi
+fi
+
 if ! id -u pulse-agent >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin pulse-agent
 fi
@@ -97,9 +105,16 @@ systemctl daemon-reload
 systemctl enable pulse-agent.service
 # Unlike `enable --now`, this also replaces an older version that is already running.
 systemctl restart pulse-agent.service
+# An agent that cannot start exits within a few seconds, after systemctl already reported success.
+sleep 6
 systemctl status --no-pager pulse-agent.service || true
 
 echo ""
+if ! systemctl is-active --quiet pulse-agent.service; then
+  echo "Error: pulse-agent is installed, but does not keep running." >&2
+  echo "See: journalctl -u pulse-agent.service" >&2
+  exit 1
+fi
 echo "pulse-agent installed and started."
 echo "Config: ${CONFIG_FILE}"
 if "${TOKEN_IGNORED}"; then

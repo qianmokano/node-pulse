@@ -2,6 +2,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use tokio::net::TcpListener;
+use tracing::warn;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BindResolution {
@@ -48,20 +49,25 @@ pub fn detect_tailscale_ipv4() -> Option<Ipv4Addr> {
 }
 
 /// Internet providers use 100.64.0.0/10 too, so the address alone could belong to a public interface.
-/// The interface must also have a Tailscale IPv6 address or Tailscale's default name.
+/// The interface must also have a Tailscale IPv6 address or Tailscale's default name. On macOS all VPNs
+/// share the name `utun`, so it counts only if no interface is certain to be Tailscale's.
 fn pick_tailscale_ipv4(addrs: &[(IpAddr, String)]) -> Option<Ipv4Addr> {
-    let is_tailscale = |name: &str| {
-        name.starts_with("tailscale")
-            || name.starts_with("utun")
-            || addrs.iter().any(|(ip, other)| {
-                other == name
-                    && matches!(ip, IpAddr::V6(v6) if v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0])
-            })
+    let is_certain = |name: &str| {
+        name.starts_with("tailscale") || addrs.iter().any(|(ip, other)| {
+            other == name
+                && matches!(ip, IpAddr::V6(v6) if v6.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0])
+        })
     };
-    addrs.iter().find_map(|(ip, name)| match ip {
-        IpAddr::V4(v4) if is_tailscale_ipv4(*v4) && is_tailscale(name) => Some(*v4),
-        _ => None,
-    })
+    let candidates = || {
+        addrs.iter().filter_map(|(ip, name)| match ip {
+            IpAddr::V4(v4) if is_tailscale_ipv4(*v4) => Some((*v4, name)),
+            _ => None,
+        })
+    };
+    candidates()
+        .find(|(_, name)| is_certain(name))
+        .or_else(|| candidates().find(|(_, name)| name.starts_with("utun")))
+        .map(|(ip, _)| ip)
 }
 
 /// The first returned address is the primary one; any others are best effort.
@@ -118,10 +124,19 @@ pub async fn bind_when_available(
     port: u16,
     interval: Duration,
 ) -> TcpListener {
+    let mut last_error = String::new();
     loop {
         if let Some(ip) = detect() {
-            if let Ok(listener) = TcpListener::bind((ip, port)).await {
-                return listener;
+            match TcpListener::bind((ip, port)).await {
+                Ok(listener) => return listener,
+                Err(err) => {
+                    let error = format!("failed to bind {ip}:{port}: {err}");
+                    // Repeated only when it changes, as this can go on for days.
+                    if error != last_error {
+                        warn!("{error}, retrying every {interval:?}");
+                        last_error = error;
+                    }
+                }
             }
         }
         tokio::time::sleep(interval).await;
@@ -226,5 +241,11 @@ mod tests {
             ("fd7a:115c:a1e0::5", "ts-net"),
         ];
         assert_eq!(pick(&custom_name), tailnet);
+        let two_vpns = [
+            ("100.96.0.7", "utun3"),
+            ("100.101.102.103", "utun4"),
+            ("fd7a:115c:a1e0::5", "utun4"),
+        ];
+        assert_eq!(pick(&two_vpns), tailnet);
     }
 }

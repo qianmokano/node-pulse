@@ -26,6 +26,7 @@ pub struct AppServerState {
 }
 
 impl AppServerState {
+    /// Whitespace around the token is ignored, because an HTTP header cannot carry it.
     /// `shutdown` ends open SSE streams once it becomes `true`; otherwise they would keep
     /// graceful shutdown waiting forever.
     pub fn new(
@@ -34,7 +35,7 @@ impl AppServerState {
         shutdown: watch::Receiver<bool>,
     ) -> Self {
         Self {
-            token: Arc::new(token),
+            token: Arc::new(token.trim().to_string()),
             scheduler,
             shutdown,
         }
@@ -270,6 +271,17 @@ mod tests {
         let bytes = valid.into_body().collect().await.unwrap().to_bytes();
         let summary: SummaryResponse = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(summary.hostname, "mac-mini");
+    }
+
+    #[test]
+    fn whitespace_around_the_configured_token_is_ignored() {
+        let mut state = test_state();
+        state = AppServerState::new(
+            " token-0123456789\n".into(),
+            state.scheduler,
+            state.shutdown,
+        );
+        assert!(state.verify_bearer(Some("Bearer token-0123456789")));
     }
 
     #[tokio::test]

@@ -23,7 +23,8 @@ use crate::model::{
 const GPU_WAIT: Duration = Duration::from_secs(1);
 /// Older GPU and thermal values are dropped, because their source is stuck.
 const GPU_MAX_AGE: Duration = Duration::from_secs(30);
-/// The same limit for disks, containers and processes, or three intervals if that is longer.
+/// The same limit for processes, or three intervals if that is longer. Disks and containers are instead
+/// marked as stale, because without them a full disk would look like an empty one.
 const SLOW_MIN_MAX_AGE: Duration = Duration::from_secs(60);
 
 type GpuThermal = (GpuMetrics, ThermalMetrics);
@@ -45,6 +46,14 @@ impl<T: Clone + Default> Cached<T> {
         slot.filter(|(_, at)| at.elapsed() < max_age)
             .map(|(value, _)| value)
             .unwrap_or_default()
+    }
+
+    /// The last values, and whether they are too old or were never collected.
+    fn last_known(&self, max_age: Duration) -> (T, bool) {
+        match self.0.lock().ok().and_then(|slot| slot.clone()) {
+            Some((value, at)) => (value, at.elapsed() >= max_age),
+            None => (T::default(), true),
+        }
     }
 }
 
@@ -102,7 +111,9 @@ impl CollectorSuite {
         let cache = self.docker_cache.clone();
         let _ = tokio::spawn(async move {
             if let Ok(collector) = collector.try_lock() {
-                cache.store(collector.collect().await);
+                if let Some(metrics) = collector.collect().await {
+                    cache.store(metrics);
+                }
             }
         })
         .await;
@@ -129,17 +140,22 @@ impl CollectorSuite {
             }
         };
 
+        let (disks, disks_stale) = self.disk_cache.last_known(self.slow_max_age);
+        let (docker, docker_stale) = self.docker_cache.last_known(self.slow_max_age);
+
         TelemetrySnapshot {
             schema_version: SCHEMA_VERSION,
             timestamp: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
             host,
             cpu,
             memory,
-            disks: self.disk_cache.fresh(self.slow_max_age),
+            disks,
+            disks_stale,
             network,
             gpu,
             thermal,
-            docker: self.docker_cache.fresh(self.slow_max_age),
+            docker,
+            docker_stale,
             top_processes: self.process_cache.fresh(self.slow_max_age),
         }
     }
@@ -179,6 +195,16 @@ mod tests {
         assert!(cache.fresh(Duration::from_millis(5)).is_empty());
     }
 
+    #[test]
+    fn last_known_values_are_kept_but_marked_as_stale() {
+        let cache = Cached::default();
+        assert_eq!(cache.last_known(Duration::from_secs(60)), (vec![], true));
+        cache.store(vec![1]);
+        assert_eq!(cache.last_known(Duration::from_secs(60)), (vec![1], false));
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(cache.last_known(Duration::from_millis(5)), (vec![1], true));
+    }
+
     #[tokio::test]
     async fn a_collection_outlasting_its_caller_is_still_stored() {
         let collector = Arc::new(Mutex::new(()));
@@ -215,7 +241,9 @@ mod tests {
         .await
         .expect("stuck collectors must not block");
 
-        assert!(snapshot.disks.is_empty());
+        assert!(snapshot.disks.is_empty() && snapshot.disks_stale);
+        assert!(snapshot.to_summary().disks_stale);
+        assert!(!snapshot.docker_stale);
         assert!(!snapshot.gpu.available);
         assert!(!snapshot.top_processes.is_empty());
         assert!(snapshot.memory.total_bytes > 0);

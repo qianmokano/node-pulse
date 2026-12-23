@@ -76,8 +76,19 @@ The agent and the app are versioned separately.
 - Disk images are no longer listed as disks. On macOS this includes other read-only volumes.
 - CPU temperature on Apple Silicon now uses all CPU sensors.
 - `auto-tailscale` no longer mistakes an internet provider's address in 100.64.0.0/10 for Tailscale.
-- Disks, containers and processes are dropped when they can no longer be read, instead of showing old values.
+- Disks and containers that can no longer be read are now marked as such. Processes are dropped, instead of
+  showing old values.
+- A Docker daemon that is slow to answer is no longer reported as missing.
+- The agent now stops within a few seconds even if a client stalls, and always exits when it cannot start,
+  so that it is restarted.
+- A stuck disk no longer delays the start of the agent by more than a few seconds.
+- Spaces around the configured token are now ignored, instead of rejecting every request.
+- Disks mounted at paths such as `/development` are no longer left out.
+- An interface that appears or disappears no longer shows up as a burst of traffic.
+- `auto-tailscale` now prefers Tailscale over other VPNs on macOS, and logs why it cannot listen.
+- The installers now refuse invalid tokens, and report an agent that does not keep running.
 - CPU temperature on Linux now covers the whole CPU, and is hidden instead of using an SSD's sensor.
+  Mainboard sensors are used only without a better one.
 - Traffic is no longer counted again on bridges, bonds and VLANs.
 - The installers now say when a given token is not used because a configuration already exists.
 - A device mounted at several paths is listed once, so Linux no longer shows `/tmp` and `/var/tmp` as disks.

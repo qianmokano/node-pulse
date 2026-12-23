@@ -23,6 +23,14 @@ if [[ ! -f "${BIN_SRC}" ]]; then
   exit 1
 fi
 
+# The agent refuses such tokens, and later runs would keep the broken configuration.
+if [[ ! -f "${CONFIG_FILE}" && -n "${TOKEN}" ]]; then
+  if [[ "${#TOKEN}" -lt 16 || "${TOKEN}" =~ [^[:graph:]] || "${TOKEN}" == *[\"\\]* ]]; then
+    echo "Error: the token needs at least 16 characters, without spaces, quotes or backslashes" >&2
+    exit 1
+  fi
+fi
+
 mkdir -p "${BIN_DIR}" "${CONFIG_DIR}" "${LOG_DIR}" "${PLIST_DIR}"
 install -m 0755 "${BIN_SRC}" "${INSTALL_BIN}"
 
@@ -101,6 +109,13 @@ until ERROR="$(launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DST}" 2>&1)"; do
   sleep 1
 done
 launchctl kickstart -k "gui/${UID_NUM}/com.kano.pulse-agent"
+# An agent that cannot start exits within a few seconds, after launchctl already reported success.
+sleep 6
+if ! launchctl print "gui/${UID_NUM}/com.kano.pulse-agent" 2>/dev/null | grep -q "state = running"; then
+  echo "Error: pulse-agent is installed, but does not keep running." >&2
+  echo "See: ${LOG_DIR}/pulse-agent.err.log" >&2
+  exit 1
+fi
 
 echo ""
 echo "pulse-agent LaunchAgent installed and started."

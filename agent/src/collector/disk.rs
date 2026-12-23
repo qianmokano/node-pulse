@@ -145,7 +145,8 @@ fn should_include_disk(mount: &str, fs_type: &str) -> bool {
         || mount.starts_with("/boot/efi")
         // Linux desktops mount removable drives in /run/media.
         || (mount.starts_with("/run/") && !mount.starts_with("/run/media/"))
-        || mount.starts_with("/dev")
+        || mount == "/dev"
+        || mount.starts_with("/dev/")
     {
         return false;
     }
@@ -166,6 +167,8 @@ mod tests {
         assert!(should_include_disk("/run/media/me/USB", "vfat"));
         assert!(!should_include_disk("/snap/core/123", "squashfs"));
         assert!(!should_include_disk("/mnt/cd", "iso9660"));
+        assert!(!should_include_disk("/dev/shm", "ext4"));
+        assert!(should_include_disk("/development", "ext4"));
     }
 
     #[test]
