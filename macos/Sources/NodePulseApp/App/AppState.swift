@@ -27,6 +27,8 @@ public final class AppState {
     /// The terminal SSH opens in, with "follow the system default" already resolved. Stored because
     /// every card shows it and the lookup is too slow to repeat on each redraw.
     public private(set) var activeTerminal: TerminalApp = .terminal
+    /// Where the node list was moved at launch if it could not be read.
+    public private(set) var invalidNodesFile: URL?
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore
@@ -54,7 +56,7 @@ public final class AppState {
         self.configStore = configStore
         self.tokenStore = tokenStore
         self.client = client
-        self.nodes = configStore.loadNodes()
+        (self.nodes, self.invalidNodesFile) = configStore.loadNodesKeepingInvalidFile()
         self.settings = configStore.loadSettings()
         updateActiveTerminal()
 
@@ -181,7 +183,11 @@ public final class AppState {
         tokenStore.loadToken(for: nodeID) ?? ""
     }
 
-    public func upsertNode(_ node: NodeConfig, token: String?) {
+    /// Throws without changing anything if the token cannot be stored.
+    public func upsertNode(_ node: NodeConfig, token: String?) throws {
+        if let token, !token.isEmpty {
+            try tokenStore.saveToken(token, for: node.id)
+        }
         let updated = node
         if updated.isPinnedInMenuBar {
             for idx in nodes.indices where nodes[idx].id != updated.id {
@@ -193,15 +199,15 @@ public final class AppState {
             let connectionChanged = nodes[idx].connection != updated.connection
             nodes[idx] = updated
             // The old values and history may describe another machine.
-            if connectionChanged { runtimeStates[updated.id] = NodeRuntimeState() }
+            if connectionChanged {
+                runtimeStates[updated.id] = NodeRuntimeState()
+                alertEvaluator.forget(nodeID: updated.id)
+            }
         } else {
             nodes.append(updated)
             runtimeStates[updated.id] = NodeRuntimeState()
         }
 
-        if let token, !token.isEmpty {
-            try? tokenStore.saveToken(token, for: updated.id)
-        }
         configStore.saveNodes(nodes)
         nodeRevisions[updated.id, default: 0] += 1
         refreshingNodeIDs.remove(updated.id)
@@ -218,6 +224,7 @@ public final class AppState {
         runtimeStates.removeValue(forKey: id)
         nodeRevisions.removeValue(forKey: id)
         refreshingNodeIDs.remove(id)
+        alertEvaluator.forget(nodeID: id)
         if selectedNodeID == id {
             selectedNodeID = nil
         }
@@ -402,7 +409,8 @@ public final class AppState {
                 let (summary, rtt) = try await client.fetchSummary(node: target.node, token: target.token)
                 applySummary(target, summary: summary, rttMs: rtt)
             }
-            return true
+            // An agent that only repeats old values has answered, but not refreshed anything.
+            return runtimeStates[target.node.id]?.status.isOnline == true
         } catch {
             if !Task.isCancelled {
                 markOffline(target, reason: OfflineReason(error: error))
@@ -440,12 +448,11 @@ public final class AppState {
         switch message {
         case .bootstrap(let boot, let rttMs):
             var state = runtimeStates[node.id] ?? NodeRuntimeState()
-            state.status = .online
+            state.recordData(timestamp: boot.snapshot.timestamp)
             state.rttMs = rttMs
             state.snapshot = boot.snapshot
             state.summary = boot.snapshot.toSummary()
             state.history = boot.history
-            state.lastUpdated = Date()
             state.snapshotUpdated = state.lastUpdated
             runtimeStates[node.id] = state
             evaluateAlerts(for: node, state: state)
@@ -459,11 +466,10 @@ public final class AppState {
         guard isCurrent(target) else { return }
         let node = target.node
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
-        state.status = .online
+        state.recordData(timestamp: snapshot.timestamp)
         if let rttMs { state.rttMs = rttMs }
         state.snapshot = snapshot
         state.summary = snapshot.toSummary()
-        state.lastUpdated = Date()
         state.snapshotUpdated = state.lastUpdated
 
         let point = snapshot.toHistoryPoint()
@@ -481,10 +487,9 @@ public final class AppState {
         guard isCurrent(target) else { return }
         let node = target.node
         var state = runtimeStates[node.id] ?? NodeRuntimeState()
-        state.status = .online
+        state.recordData(timestamp: summary.timestamp)
         state.rttMs = rttMs
         state.summary = summary
-        state.lastUpdated = Date()
         runtimeStates[node.id] = state
         evaluateAlerts(for: node, state: state)
     }
@@ -556,6 +561,7 @@ public final class AppState {
         let wakeObs = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 self?.isSleeping = false
+                self?.alertEvaluator.restartTiming()
                 self?.restartAllMonitors()
             }
         }

@@ -3,6 +3,7 @@ import NodePulseCore
 import Testing
 
 /// Stands in for ssh: opens the forwarded port after a delay, and never for the host "silent".
+/// The host "noisy" first writes more errors than a pipe holds, and "refused" fails at once.
 /// Appends its process ID to the file next to it with the extension "pids".
 func makeFakeSSH() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("fake-ssh-\(UUID().uuidString)")
@@ -11,6 +12,8 @@ func makeFakeSSH() throws -> URL {
     echo $$ >> $0.pids
     for arg; do case $arg in 127.0.0.1:*:127.0.0.1:*) port=${${arg#*:}%%:*};; esac; done
     [[ ${@[-1]} == silent ]] && exec /bin/sleep 30
+    [[ ${@[-1]} == refused ]] && { echo "Connection refused" >&2; exit 255; }
+    [[ ${@[-1]} == noisy ]] && repeat 3000 echo "channel 2: open failed: connect failed: Connection refused" >&2
     /bin/sleep 0.5
     exec /usr/bin/nc -lk 127.0.0.1 $port
     """.write(to: url, atomically: true, encoding: .utf8)
@@ -74,7 +77,7 @@ struct SSHTunnelManagerTests {
     func startupTimeout() async throws {
         let ssh = try makeFakeSSH()
         defer { removeFakeSSH(ssh) }
-        let manager = SSHTunnelManager(sshExecutable: ssh, startupLimit: .milliseconds(600))
+        let manager = SSHTunnelManager(sshExecutable: ssh, startupLimit: .seconds(3))
         await #expect(throws: SSHTunnelError.self) {
             try await manager.ensureTunnel(nodeID: UUID(), sshHost: "silent", remotePort: 9199)
         }
@@ -97,6 +100,29 @@ struct SSHTunnelManagerTests {
         #expect(try isListening(url))
         #expect(fakeSSHProcessIDs(ssh).count == 1)
         await manager.stopAll()
+    }
+
+    @Test("Error output that fills the pipe does not block ssh")
+    func noisyErrorOutput() async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let manager = SSHTunnelManager(sshExecutable: ssh, waitTimeout: .seconds(5))
+        let url = try await manager.ensureTunnel(nodeID: UUID(), sshHost: "noisy", remotePort: 9199)
+        #expect(try isListening(url))
+        await manager.stopAll()
+    }
+
+    @Test("The error of a failed ssh is reported")
+    func reportsError() async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let manager = SSHTunnelManager(sshExecutable: ssh)
+        do {
+            _ = try await manager.ensureTunnel(nodeID: UUID(), sshHost: "refused", remotePort: 9199)
+            Issue.record("expected startupFailed")
+        } catch SSHTunnelError.startupFailed(let detail) {
+            #expect(detail == "Connection refused")
+        }
     }
 
     @Test("Cancelling a caller ends its wait at once")

@@ -10,6 +10,12 @@ private final class MemoryTokenStore: TokenStore {
     func deleteToken(for nodeID: UUID) {}
 }
 
+private final class FailingTokenStore: TokenStore {
+    func saveToken(_ token: String, for nodeID: UUID) throws { throw KeychainError.unexpectedStatus(-25308) }
+    func loadToken(for nodeID: UUID) -> String? { nil }
+    func deleteToken(for nodeID: UUID) {}
+}
+
 /// Answers each request by path, then closes the connection.
 private actor LocalServer {
     struct Reply: Sendable {
@@ -92,11 +98,11 @@ struct AppStateTests {
         let newServer = try LocalServer { _, _ in .init(body: summary) }
         let state = makeState()
         var node = NodeConfig(name: "n", connection: try await oldServer.start())
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         state.refreshNow(node: node)
 
         node.connection = try await newServer.start()
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         #expect(state.refreshingNodeIDs.isEmpty)
         try await waitUntil { state.runtimeStates[node.id]?.status == .online }
 
@@ -117,7 +123,7 @@ struct AppStateTests {
         let state = makeState()
         let node = NodeConfig(name: "n", connection: try await server.start())
         state.setPopoverVisible(true)
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         try await waitUntil { state.runtimeStates[node.id]?.offlineReason != nil }
         try await Task.sleep(for: .milliseconds(300))
         #expect(await server.counts["/v1/stream"] == 1)
@@ -141,7 +147,7 @@ struct AppStateTests {
         let state = makeState()
         let node = NodeConfig(name: "n", connection: try await server.start())
         state.setPopoverVisible(true)
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         try await waitUntil { await server.counts["/v1/stream"] == 1 }
         state.refreshNow(node: node)
         try await waitUntil { await server.counts["/v1/stream"] == 2 }
@@ -155,18 +161,27 @@ struct AppStateTests {
         let server = try LocalServer { _, _ in .init(body: summary) }
         let state = makeState()
         var node = NodeConfig(name: "n", connection: try await server.start())
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         try await waitUntil { state.runtimeStates[node.id]?.status == .online }
 
         node.name = "renamed"
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         #expect(state.runtimeStates[node.id]?.summary != nil)
 
         node.connection = .direct(baseURL: "http://127.0.0.1:1", allowInsecureTLS: false)
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         #expect(state.runtimeStates[node.id] == NodeRuntimeState())
         await state.shutdown()
         await server.stop()
+    }
+
+    @Test("A node is not saved when its token cannot be stored")
+    func tokenSaveFailure() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        let state = AppState(configStore: ConfigStore(baseDirectory: directory), tokenStore: FailingTokenStore())
+        let node = NodeConfig(name: "n", connection: .tailscale(host: "100.64.0.2", port: 9199), isEnabled: false)
+        #expect(throws: KeychainError.self) { try state.upsertNode(node, token: "secret") }
+        #expect(state.nodes.isEmpty)
     }
 
     @Test("Tunnels end when the node stops using SSH and when the app quits", arguments: [false, true])
@@ -175,7 +190,7 @@ struct AppStateTests {
         defer { removeFakeSSH(ssh) }
         let state = makeState(client: NodeStreamClient(tunnelManager: SSHTunnelManager(sshExecutable: ssh)))
         var node = NodeConfig(name: "n", connection: .sshTunnel(sshHost: "silent", remotePort: 9199))
-        state.upsertNode(node, token: nil)
+        try state.upsertNode(node, token: nil)
         try await waitUntil { !fakeSSHProcessIDs(ssh).isEmpty }
         let pid = try #require(fakeSSHProcessIDs(ssh).first)
         #expect(kill(pid, 0) == 0)
@@ -184,7 +199,7 @@ struct AppStateTests {
             state.shutdownAndWait()
         } else {
             node.connection = .direct(baseURL: "http://127.0.0.1:1", allowInsecureTLS: false)
-            state.upsertNode(node, token: nil)
+            try state.upsertNode(node, token: nil)
         }
         try await waitUntil { kill(pid, 0) != 0 }
         await state.shutdown()

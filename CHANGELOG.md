@@ -23,7 +23,15 @@ The agent and the app are versioned separately.
 - Fixed false offline states while an SSH tunnel is still starting.
 - SSH nodes that take longer than 20 seconds to connect can now come online.
 - Fixed a false SSH timeout after the Mac wakes from sleep.
-- Fixed SSH tunnels left running after quitting, disabling a node, or switching it away from SSH.
+- Fixed SSH tunnels left running after quitting or switching a node away from SSH.
+- Fixed an SSH tunnel getting stuck for good after its agent had been down for several hours.
+- Offline and high CPU alerts now need the problem to last at least 15 seconds, so one failed request,
+  such as right after the Mac wakes, no longer alerts.
+- A node whose agent answers but stopped collecting now shows as offline after two minutes. This includes
+  agents older than 0.1.2, which never updated their values.
+- A node list that cannot be read is now kept as a separate file instead of being overwritten.
+- Failing to store a token in the Keychain now shows an error instead of saving the node without it.
+- Fixed SSH and Copy Address using the port as part of the host for addresses without `http://`.
 - Changing a node's address now clears the values and chart of the old machine.
 - Fixed a node going offline again after a successful retry while its live connection was stuck.
 - Clicking SSH again while the terminal has not responded now says what it is waiting for.

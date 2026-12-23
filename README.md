@@ -10,7 +10,7 @@ streams live metrics from `pulse-agent`, a small Rust daemon running on each Lin
 
 ## Features
 
-- CPU, memory, disk, network, temperature and power at a glance, with 15-minute sparklines
+- CPU, memory, disk, network, temperature and power at a glance, with charts of the last few minutes
 - Detail tabs for GPU and sensors, Docker containers, and top processes
 - Connects over Tailscale, a LAN address, or an SSH tunnel managed by the app
 - Finds nodes from your Tailscale peers

@@ -239,7 +239,12 @@ struct PopoverRootView: View {
         ContentUnavailableView {
             Label("尚未添加远端机器", systemImage: "server.rack")
         } description: {
-            Text("在远端机器部署 Rust pulse-agent 后，可自动从本机 Tailscale 导入，或通过直连 / SSH 隧道接入。")
+            if let file = appState.invalidNodesFile {
+                Text("节点配置无法读取，原文件已保留为 \(file.lastPathComponent)")
+                    .help(file.path)
+            } else {
+                Text("在远端机器部署 Rust pulse-agent 后，可自动从本机 Tailscale 导入，或通过直连 / SSH 隧道接入。")
+            }
         } actions: {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
