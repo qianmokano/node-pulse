@@ -2,7 +2,6 @@ import AppKit
 import Foundation
 import NodePulseCore
 import Observation
-import ServiceManagement
 import UserNotifications
 
 public enum OverallHealth: Sendable {
@@ -29,10 +28,15 @@ public final class AppState {
     public private(set) var activeTerminal: TerminalApp = .terminal
     /// Where the node list was moved at launch if it could not be read.
     public private(set) var invalidNodesFile: URL?
+    /// Set while the last change could not be written to disk.
+    public private(set) var saveError: String?
+    /// Why the app does not start at login although the user asked for it.
+    public private(set) var loginItemMessage: String?
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore
     private let client: NodeStreamClient
+    private let loginItem: LoginItem
     private var alertEvaluator = AlertEvaluator()
 
     private var streamTasks: [UUID: Task<Void, Never>] = [:]
@@ -51,11 +55,13 @@ public final class AppState {
     public init(
         configStore: ConfigStore = ConfigStore(),
         tokenStore: any TokenStore = KeychainTokenStore(),
-        client: NodeStreamClient = NodeStreamClient()
+        client: NodeStreamClient = NodeStreamClient(),
+        loginItem: LoginItem = .system
     ) {
         self.configStore = configStore
         self.tokenStore = tokenStore
         self.client = client
+        self.loginItem = loginItem
         (self.nodes, self.invalidNodesFile) = configStore.loadNodesKeepingInvalidFile()
         self.settings = configStore.loadSettings()
         updateActiveTerminal()
@@ -90,7 +96,9 @@ public final class AppState {
                 return .critical
             }
             if let sum = state.effectiveSummary {
-                if sum.cpuPercent >= settings.cpuAlertThreshold
+                // Disks or containers that cannot be read are a problem of their own.
+                if sum.disksStale == true || sum.dockerStale == true
+                    || sum.cpuPercent >= settings.cpuAlertThreshold
                     || sum.maxDiskPercent >= settings.diskAlertThreshold
                     || sum.dockerUnhealthy > 0 {
                     hasWarning = true
@@ -183,32 +191,42 @@ public final class AppState {
         tokenStore.loadToken(for: nodeID) ?? ""
     }
 
-    /// Throws without changing anything if the token cannot be stored.
-    public func upsertNode(_ node: NodeConfig, token: String?) throws {
-        if let token, !token.isEmpty {
-            try tokenStore.saveToken(token, for: node.id)
-        }
-        let updated = node
-        if updated.isPinnedInMenuBar {
-            for idx in nodes.indices where nodes[idx].id != updated.id {
-                nodes[idx].isPinnedInMenuBar = false
-            }
-        }
-
-        if let idx = nodes.firstIndex(where: { $0.id == updated.id }) {
-            let connectionChanged = nodes[idx].connection != updated.connection
-            nodes[idx] = updated
-            // The old values and history may describe another machine.
-            if connectionChanged {
-                runtimeStates[updated.id] = NodeRuntimeState()
-                alertEvaluator.forget(nodeID: updated.id)
-            }
+    private func storeToken(_ token: String, for nodeID: UUID) throws {
+        if token.isEmpty {
+            tokenStore.deleteToken(for: nodeID)
         } else {
-            nodes.append(updated)
-            runtimeStates[updated.id] = NodeRuntimeState()
+            try tokenStore.saveToken(token, for: nodeID)
+        }
+    }
+
+    /// A nil token keeps the stored one, an empty token deletes it.
+    /// Throws without changing anything if the token or the node cannot be stored.
+    public func upsertNode(_ updated: NodeConfig, token: String?) throws {
+        let existing = nodes.first { $0.id == updated.id }
+        var newNodes = nodes
+        if updated.isPinnedInMenuBar {
+            for idx in newNodes.indices { newNodes[idx].isPinnedInMenuBar = false }
+        }
+        if let idx = newNodes.firstIndex(where: { $0.id == updated.id }) {
+            newNodes[idx] = updated
+        } else {
+            newNodes.append(updated)
         }
 
-        configStore.saveNodes(nodes)
+        let previousToken = token == nil ? nil : tokenStore.loadToken(for: updated.id)
+        if let token { try storeToken(token, for: updated.id) }
+        do {
+            try saveNodes(newNodes)
+        } catch {
+            if token != nil { try? storeToken(previousToken ?? "", for: updated.id) }
+            throw error
+        }
+
+        // The old values and history may describe another machine.
+        if existing?.connection != updated.connection {
+            runtimeStates[updated.id] = NodeRuntimeState()
+            alertEvaluator.forget(nodeID: updated.id)
+        }
         nodeRevisions[updated.id, default: 0] += 1
         refreshingNodeIDs.remove(updated.id)
         restartMonitor(for: updated)
@@ -219,8 +237,8 @@ public final class AppState {
     }
 
     public func deleteNode(id: UUID) {
+        guard saveOrReport(nodes.filter { $0.id != id }) else { return }
         cancelTasks(for: id)
-        nodes.removeAll { $0.id == id }
         runtimeStates.removeValue(forKey: id)
         nodeRevisions.removeValue(forKey: id)
         refreshingNodeIDs.remove(id)
@@ -229,31 +247,95 @@ public final class AppState {
             selectedNodeID = nil
         }
         tokenStore.deleteToken(for: id)
-        configStore.saveNodes(nodes)
         Task { await client.stopTunnel(for: id) }
     }
 
     public func togglePin(nodeID: UUID) {
-        for idx in nodes.indices {
-            if nodes[idx].id == nodeID {
-                nodes[idx].isPinnedInMenuBar.toggle()
+        var newNodes = nodes
+        for idx in newNodes.indices {
+            if newNodes[idx].id == nodeID {
+                newNodes[idx].isPinnedInMenuBar.toggle()
             } else {
-                nodes[idx].isPinnedInMenuBar = false
+                newNodes[idx].isPinnedInMenuBar = false
             }
         }
-        configStore.saveNodes(nodes)
+        guard saveOrReport(newNodes) else { return }
         restartAllMonitors()
     }
 
     public func updateSettings(_ transform: (inout AppSettings) -> Void) {
-        let oldLaunch = settings.launchAtLogin
+        let previous = settings
         transform(&settings)
-        configStore.saveSettings(settings)
+        saveSettings()
         updateActiveTerminal()
-        if settings.launchAtLogin != oldLaunch {
-            applyLaunchAtLogin(settings.launchAtLogin)
+        // Other settings are read when they are used, so they need not interrupt live connections.
+        if settings.activeStreamSeconds != previous.activeStreamSeconds
+            || settings.backgroundPollSeconds != previous.backgroundPollSeconds
+            || settings.pinnedPollSeconds != previous.pinnedPollSeconds
+            || settings.menuBarDisplayMode != previous.menuBarDisplayMode {
+            restartAllMonitors()
         }
-        restartAllMonitors()
+    }
+
+    /// The setting always shows the state macOS reports, not the one that was asked for.
+    public func setLaunchAtLogin(_ enabled: Bool) {
+        loginItemMessage = nil
+        guard loginItem.status() != .unavailable else {
+            loginItemMessage = "只有打包后的 App 才能设置开机自启"
+            return
+        }
+        do {
+            try loginItem.setEnabled(enabled)
+        } catch {
+            loginItemMessage = "开机自启设置失败：\(error.localizedDescription)"
+        }
+        if enabled, loginItem.status() == .needsApproval {
+            loginItemMessage = "请在“系统设置 › 通用 › 登录项”中允许 NodePulse"
+        }
+        syncLaunchAtLogin()
+    }
+
+    /// Call when settings become visible, since the user can change this in System Settings.
+    public func syncLaunchAtLogin() {
+        let status = loginItem.status()
+        guard status != .unavailable else { return }
+        let isEnabled = status == .enabled
+        if isEnabled { loginItemMessage = nil }
+        guard settings.launchAtLogin != isEnabled else { return }
+        settings.launchAtLogin = isEnabled
+        saveSettings()
+    }
+
+    private func saveSettings() {
+        do {
+            try configStore.saveSettings(settings)
+            saveError = nil
+        } catch {
+            reportSaveError(error)
+        }
+    }
+
+    /// Changes `nodes` only if they could be saved, so that a change does not vanish at the next launch.
+    private func saveNodes(_ newNodes: [NodeConfig]) throws {
+        try configStore.saveNodes(newNodes)
+        nodes = newNodes
+        saveError = nil
+    }
+
+    private func saveOrReport(_ newNodes: [NodeConfig]) -> Bool {
+        do {
+            try saveNodes(newNodes)
+            return true
+        } catch {
+            reportSaveError(error)
+            return false
+        }
+    }
+
+    private func reportSaveError(_ error: any Error) {
+        let message = "配置保存失败：\(error.localizedDescription)"
+        saveError = message
+        showToast(message, isError: true)
     }
 
     public func testConnection(node: NodeConfig, token: String) async -> Result<String, Error> {
@@ -537,32 +619,31 @@ public final class AppState {
         liveStreamIDs.removeAll()
     }
 
-    private func applyLaunchAtLogin(_ enabled: Bool) {
-        guard Bundle.main.bundleIdentifier != nil else { return }
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-        } catch {
-            showToast("开机自启设置失败：\(error.localizedDescription)", isError: true)
-        }
+    func handleSleep() {
+        isSleeping = true
+        cancelAllTasks()
+    }
+
+    /// Connections of ssh often die during sleep, but ssh needs up to 45 seconds to notice, and every
+    /// request through it fails until then. New tunnels work at once.
+    func handleWake() async {
+        // Cleared first, so that falling asleep again meanwhile is not undone.
+        isSleeping = false
+        await client.stopAllTunnels()
+        alertEvaluator.restartTiming()
+        restartAllMonitors()
     }
 
     private func installWorkspaceLifecycleObservers() {
         let nc = NSWorkspace.shared.notificationCenter
         let sleepObs = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                self?.isSleeping = true
-                self?.cancelAllTasks()
+                self?.handleSleep()
             }
         }
         let wakeObs = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
-                self?.isSleeping = false
-                self?.alertEvaluator.restartTiming()
-                self?.restartAllMonitors()
+                await self?.handleWake()
             }
         }
         workspaceObservers = [sleepObs, wakeObs]

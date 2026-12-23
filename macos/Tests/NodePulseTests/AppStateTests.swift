@@ -2,12 +2,20 @@ import Foundation
 import Network
 @testable import NodePulse
 import NodePulseCore
+import Synchronization
 import Testing
 
 private final class MemoryTokenStore: TokenStore {
     func saveToken(_ token: String, for nodeID: UUID) throws {}
     func loadToken(for nodeID: UUID) -> String? { "token" }
     func deleteToken(for nodeID: UUID) {}
+}
+
+private final class RecordingTokenStore: TokenStore {
+    private let tokens = Mutex<[UUID: String]>([:])
+    func saveToken(_ token: String, for nodeID: UUID) throws { tokens.withLock { $0[nodeID] = token } }
+    func loadToken(for nodeID: UUID) -> String? { tokens.withLock { $0[nodeID] } }
+    func deleteToken(for nodeID: UUID) { _ = tokens.withLock { $0.removeValue(forKey: nodeID) } }
 }
 
 private final class FailingTokenStore: TokenStore {
@@ -175,6 +183,25 @@ struct AppStateTests {
         await server.stop()
     }
 
+    @Test("Only settings that affect monitoring reconnect the nodes")
+    func settingsReconnect() async throws {
+        let summary = try fixture("summary.json")
+        let server = try LocalServer { _, _ in .init(body: summary) }
+        let state = makeState()
+        let node = NodeConfig(name: "n", connection: try await server.start())
+        try state.upsertNode(node, token: nil)
+        try await waitUntil { state.runtimeStates[node.id]?.status == .online }
+
+        state.updateSettings { $0.cpuAlertThreshold = 75 }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(await server.counts["/v1/summary"] == 1)
+
+        state.updateSettings { $0.backgroundPollSeconds = 60 }
+        try await waitUntil { await server.counts["/v1/summary"] == 2 }
+        await state.shutdown()
+        await server.stop()
+    }
+
     @Test("A node is not saved when its token cannot be stored")
     func tokenSaveFailure() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
@@ -203,5 +230,104 @@ struct AppStateTests {
         }
         try await waitUntil { kill(pid, 0) != 0 }
         await state.shutdown()
+    }
+
+    @Test("Data of an unknown protocol version is reported instead of connecting forever", arguments: [false, true])
+    func incompatibleAgent(popoverVisible: Bool) async throws {
+        func newer(_ data: Data) -> Data {
+            Data(String(decoding: data, as: UTF8.self)
+                .replacing("\"schemaVersion\": 1", with: "\"schemaVersion\": 2").replacing("\n", with: "").utf8)
+        }
+        let summary = newer(try fixture("summary.json"))
+        let snapshot = newer(try fixture("snapshot-macos.json"))
+        let stream = Data("event: bootstrap\ndata: {\"history\":[],\"snapshot\":".utf8) + snapshot + Data("}\n\n".utf8)
+        let server = try LocalServer { path, _ in .init(body: path == "/v1/stream" ? stream : summary) }
+        let state = makeState()
+        let node = NodeConfig(name: "n", connection: try await server.start())
+        state.setPopoverVisible(popoverVisible)
+        try state.upsertNode(node, token: nil)
+        try await waitUntil { state.runtimeStates[node.id]?.offlineReason != nil }
+        #expect(state.runtimeStates[node.id]?.offlineReason == OfflineReason(error: NodeClientError.incompatibleData))
+        await state.shutdown()
+        await server.stop()
+    }
+
+    @Test("Waking replaces tunnels from before sleep")
+    func wakeReplacesTunnels() async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let state = makeState(client: NodeStreamClient(tunnelManager: SSHTunnelManager(sshExecutable: ssh)))
+        let node = NodeConfig(name: "n", connection: .sshTunnel(sshHost: "silent", remotePort: 9199))
+        try state.upsertNode(node, token: nil)
+        try await waitUntil { !fakeSSHProcessIDs(ssh).isEmpty }
+        let old = try #require(fakeSSHProcessIDs(ssh).first)
+
+        state.handleSleep()
+        await state.handleWake()
+        try await waitUntil { kill(old, 0) != 0 && fakeSSHProcessIDs(ssh).count == 2 }
+        await state.shutdown()
+    }
+
+    @Test("A cleared token is deleted, and a nil token keeps the stored one")
+    func clearedToken() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        let tokens = RecordingTokenStore()
+        let state = AppState(configStore: ConfigStore(baseDirectory: directory), tokenStore: tokens)
+        let node = NodeConfig(name: "n", connection: .tailscale(host: "100.64.0.2", port: 9199), isEnabled: false)
+        try state.upsertNode(node, token: "secret")
+        try state.upsertNode(node, token: nil)
+        #expect(tokens.loadToken(for: node.id) == "secret")
+        try state.upsertNode(node, token: "")
+        #expect(tokens.loadToken(for: node.id) == nil)
+    }
+
+    @Test("A change that cannot be saved is reported and not applied")
+    func saveFailure() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        let tokens = RecordingTokenStore()
+        let state = AppState(configStore: ConfigStore(baseDirectory: directory), tokenStore: tokens)
+        var node = NodeConfig(name: "n", connection: .tailscale(host: "100.64.0.2", port: 9199), isEnabled: false)
+        try state.upsertNode(node, token: "old")
+
+        // A file in place of the directory makes every write fail.
+        try FileManager.default.removeItem(at: directory)
+        try Data().write(to: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        node.name = "renamed"
+        #expect(throws: (any Error).self) { try state.upsertNode(node, token: "new") }
+        #expect(state.nodes.map(\.name) == ["n"])
+        #expect(tokens.loadToken(for: node.id) == "old")
+
+        state.deleteNode(id: node.id)
+        #expect(state.nodes.count == 1)
+        #expect(tokens.loadToken(for: node.id) == "old")
+        #expect(state.saveError != nil)
+    }
+
+    @Test("The login setting follows what macOS reports")
+    func launchAtLogin() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        var status = LoginItem.Status.disabled
+        var failure: (any Error)?
+        let item = LoginItem(status: { status }, setEnabled: { enabled in
+            if let failure { throw failure }
+            status = enabled ? .enabled : .disabled
+        })
+        let state = AppState(
+            configStore: ConfigStore(baseDirectory: directory), tokenStore: MemoryTokenStore(), loginItem: item
+        )
+        failure = CocoaError(.featureUnsupported)
+        state.setLaunchAtLogin(true)
+        #expect(!state.settings.launchAtLogin)
+        #expect(state.loginItemMessage != nil)
+
+        failure = nil
+        state.setLaunchAtLogin(true)
+        #expect(state.settings.launchAtLogin)
+        #expect(state.loginItemMessage == nil)
+
+        status = .needsApproval
+        state.syncLaunchAtLogin()
+        #expect(!state.settings.launchAtLogin)
     }
 }

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Instant;
 
 use sysinfo::{CpuRefreshKind, MemoryRefreshKind, Networks, RefreshKind, System};
@@ -7,12 +8,14 @@ use crate::model::{CpuMetrics, HostInfo, MemoryMetrics, NetworkMetrics, AGENT_VE
 /// sysinfo constructors fail only on unsupported platforms or when basic kernel queries fail.
 pub(crate) const UNSUPPORTED_OS: &str = "system metrics are unavailable on this OS";
 
+/// Received and sent bytes of each counted interface since it exists.
+type Traffic = HashMap<String, (u64, u64)>;
+
 pub struct SystemCollector {
     sys: System,
     networks: Networks,
     last_net_sample: Instant,
-    last_rx_total: u64,
-    last_tx_total: u64,
+    last_traffic: Traffic,
 }
 
 impl SystemCollector {
@@ -27,14 +30,13 @@ impl SystemCollector {
         sys.refresh_memory();
 
         let networks = Networks::new_with_refreshed_list().expect(UNSUPPORTED_OS);
-        let (rx_total, tx_total, _) = aggregate_network(&networks);
+        let last_traffic = counted_traffic(&networks);
 
         Self {
             sys,
             networks,
             last_net_sample: Instant::now(),
-            last_rx_total: rx_total,
-            last_tx_total: tx_total,
+            last_traffic,
         }
     }
 
@@ -160,22 +162,24 @@ impl SystemCollector {
     fn collect_network(&mut self) -> NetworkMetrics {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_net_sample).as_secs_f64();
-        let (rx_total, tx_total, primary) = aggregate_network(&self.networks);
+        let traffic = counted_traffic(&self.networks);
 
         let (rx_rate, tx_rate) = if elapsed >= 0.1 {
-            let rx_delta = rx_total.saturating_sub(self.last_rx_total);
-            let tx_delta = tx_total.saturating_sub(self.last_tx_total);
-            (
-                (rx_delta as f64 / elapsed) as u64,
-                (tx_delta as f64 / elapsed) as u64,
-            )
+            let (rx, tx) = traffic_since(&self.last_traffic, &traffic);
+            ((rx as f64 / elapsed) as u64, (tx as f64 / elapsed) as u64)
         } else {
             (0, 0)
         };
+        let primary = traffic
+            .iter()
+            .max_by_key(|(name, (rx, tx))| (rx.saturating_add(*tx), *name))
+            .map(|(name, _)| name.clone())
+            .unwrap_or_default();
+        let rx_total = traffic.values().map(|(rx, _)| rx).sum();
+        let tx_total = traffic.values().map(|(_, tx)| tx).sum();
 
         self.last_net_sample = now;
-        self.last_rx_total = rx_total;
-        self.last_tx_total = tx_total;
+        self.last_traffic = traffic;
 
         NetworkMetrics {
             rx_bytes_per_sec: rx_rate,
@@ -197,30 +201,49 @@ fn normalized_os() -> &'static str {
     std::env::consts::OS
 }
 
-fn aggregate_network(networks: &Networks) -> (u64, u64, String) {
-    let mut rx_total = 0u64;
-    let mut tx_total = 0u64;
-    let mut primary = String::new();
-    let mut primary_traffic = 0u64;
+fn counted_traffic(networks: &Networks) -> Traffic {
+    let mut traffic: Traffic = networks
+        .iter()
+        .map(|(name, data)| {
+            let bytes = (data.total_received(), data.total_transmitted());
+            (name.to_string_lossy().into_owned(), bytes)
+        })
+        .collect();
+    let counted = counted_ifaces(traffic.keys().cloned().collect(), is_physical_iface);
+    traffic.retain(|name, _| counted.contains(name));
+    traffic
+}
 
-    for (name, data) in networks {
-        let name = name.to_string_lossy();
-        let name = name.as_ref();
-        if is_ignored_iface(name) {
-            continue;
-        }
-        let rx = data.total_received();
-        let tx = data.total_transmitted();
-        rx_total = rx_total.saturating_add(rx);
-        tx_total = tx_total.saturating_add(tx);
-        let traffic = rx.saturating_add(tx);
-        if traffic >= primary_traffic {
-            primary_traffic = traffic;
-            primary = name.to_string();
-        }
+/// Compares each interface with itself, because one that appears or is counted from now on brings along
+/// all its earlier traffic.
+fn traffic_since(previous: &Traffic, current: &Traffic) -> (u64, u64) {
+    current
+        .iter()
+        .filter_map(|(name, now)| previous.get(name).map(|before| (before, now)))
+        .fold((0, 0), |(rx, tx), (before, now)| {
+            (
+                rx + now.0.saturating_sub(before.0),
+                tx + now.1.saturating_sub(before.1),
+            )
+        })
+}
+
+/// Bridges, bonds and VLANs repeat the traffic of the physical interfaces below them, so only physical
+/// ones count where they can be told apart. Containers have none, and macOS does not say.
+fn counted_ifaces(mut names: Vec<String>, is_physical: impl Fn(&str) -> bool) -> Vec<String> {
+    names.retain(|name| !is_ignored_iface(name));
+    if names.iter().any(|name| is_physical(name)) {
+        names.retain(|name| is_physical(name));
     }
+    names
+}
 
-    (rx_total, tx_total, primary)
+fn is_physical_iface(name: &str) -> bool {
+    cfg!(target_os = "linux")
+        && std::path::Path::new("/sys/class/net")
+            .join(name)
+            .join("device")
+            .exists()
 }
 
 fn is_ignored_iface(name: &str) -> bool {
@@ -235,6 +258,8 @@ fn is_ignored_iface(name: &str) -> bool {
         || name.starts_with("awdl")
         || name.starts_with("llw")
         || name.starts_with("bridge")
+        || name.starts_with("bond")
+        || name.starts_with("vlan")
 }
 
 #[cfg(target_os = "macos")]
@@ -325,6 +350,32 @@ mod tests {
         for name in ["en0", "eth0", "wlan0", "enp3s0"] {
             assert!(!is_ignored_iface(name), "{name}");
         }
+    }
+
+    #[test]
+    fn counts_traffic_only_on_physical_interfaces_if_there_are_any() {
+        let names = |list: &[&str]| list.iter().map(|n| n.to_string()).collect::<Vec<_>>();
+        let host = names(&["lo", "enp3s0", "br0", "enp3s0.100", "virbr0", "cni0"]);
+        assert_eq!(counted_ifaces(host, |n| n == "enp3s0"), ["enp3s0"]);
+        let container = names(&["lo", "eth0"]);
+        assert_eq!(counted_ifaces(container, |_| false), ["eth0"]);
+    }
+
+    #[test]
+    fn interfaces_that_come_and_go_do_not_count_as_traffic() {
+        let traffic = |list: &[(&str, u64)]| -> Traffic {
+            list.iter()
+                .map(|(name, bytes)| (name.to_string(), (*bytes, *bytes)))
+                .collect()
+        };
+        let adapter = traffic(&[("enx1", 2_000)]);
+        let bridge = traffic(&[("cni0", 50_000)]);
+        assert_eq!(traffic_since(&adapter, &bridge), (0, 0));
+        assert_eq!(traffic_since(&bridge, &adapter), (0, 0));
+        let both = traffic(&[("enx1", 2_300), ("eth0", 9_000)]);
+        assert_eq!(traffic_since(&adapter, &both), (300, 300));
+        // The counters started again at zero.
+        assert_eq!(traffic_since(&adapter, &traffic(&[("enx1", 5)])), (0, 0));
     }
 
     #[test]

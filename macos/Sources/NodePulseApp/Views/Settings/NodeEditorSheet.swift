@@ -11,7 +11,7 @@ struct NodeEditorSheet: View {
 
     /// The inputs a connection test result depends on.
     private struct TestInput: Equatable {
-        let connection: ConnectionMode
+        let connection: ConnectionMode?
         let token: String
     }
 
@@ -30,6 +30,7 @@ struct NodeEditorSheet: View {
     @State private var sshTarget: String = ""
     @State private var customURL: String = ""
     @State private var token: String = ""
+    @State private var storedToken: String = ""
     @State private var isPinned: Bool = false
     @State private var testStatus: String?
     @State private var isTesting = false
@@ -51,12 +52,17 @@ struct NodeEditorSheet: View {
                 case .tailscale:
                     TextField("Tailscale IP 或 MagicDNS", text: $tailscaleHost)
                     TextField("Agent 端口", text: $tailscalePort)
+                    portErrorLabel(tailscalePort)
+                    addressErrorLabel(tailscaleHost)
                 case .direct:
                     TextField("URL（如 http://192.168.1.10:9199）", text: $directURL)
                     Toggle("允许自签名 HTTPS 证书", isOn: $allowInsecureTLS)
+                    addressErrorLabel(directURL)
                 case .sshTunnel:
                     TextField("SSH 主机（支持 ~/.ssh/config 别名，如 mini）", text: $sshTunnelHost)
                     TextField("远端 Agent 本地端口", text: $sshRemotePort)
+                    portErrorLabel(sshRemotePort)
+                    addressErrorLabel(sshTunnelHost)
                 }
 
                 HStack {
@@ -120,7 +126,7 @@ struct NodeEditorSheet: View {
                         }
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
-                        .disabled(isTesting || token.isEmpty)
+                        .disabled(isTesting || cleanToken.isEmpty || !hasValidConnection)
 
                         Button("保存") {
                             save()
@@ -128,7 +134,7 @@ struct NodeEditorSheet: View {
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !hasValidConnection)
                     }
                 }
             }
@@ -141,7 +147,32 @@ struct NodeEditorSheet: View {
     }
 
     private var testInput: TestInput {
-        TestInput(connection: buildNodeConfig().connection, token: token)
+        TestInput(connection: buildNodeConfig()?.connection, token: cleanToken)
+    }
+
+    /// Pasted tokens often come with a space or line break.
+    private var cleanToken: String {
+        token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @ViewBuilder
+    private func portErrorLabel(_ text: String) -> some View {
+        if NodeConfig.parsePort(text) == nil {
+            SettingsErrorLabel(message: "端口必须是 1 到 65535 之间的数字")
+        }
+    }
+
+    private var hasValidConnection: Bool {
+        buildNodeConfig()?.connection.hasValidAddress == true
+    }
+
+    /// An empty address needs no message, it is just not filled in yet.
+    @ViewBuilder
+    private func addressErrorLabel(_ text: String) -> some View {
+        if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let connection = buildNodeConfig()?.connection, !connection.hasValidAddress {
+            SettingsErrorLabel(message: "地址格式无效")
+        }
     }
 
     private func populateInitialValues() {
@@ -151,6 +182,7 @@ struct NodeEditorSheet: View {
         customURL = node.customURL ?? ""
         isPinned = node.isPinnedInMenuBar
         token = appState.token(for: node.id)
+        storedToken = token
 
         switch node.connection {
         case .tailscale(let host, let port):
@@ -168,13 +200,15 @@ struct NodeEditorSheet: View {
         }
     }
 
-    private func buildNodeConfig() -> NodeConfig {
+    /// Nil while the port is invalid.
+    private func buildNodeConfig() -> NodeConfig? {
         let connection: ConnectionMode
         switch modeKind {
         case .tailscale:
+            guard let port = NodeConfig.parsePort(tailscalePort) else { return nil }
             connection = .tailscale(
                 host: tailscaleHost.trimmingCharacters(in: .whitespacesAndNewlines),
-                port: Int(tailscalePort) ?? 9199
+                port: port
             )
         case .direct:
             connection = .direct(
@@ -182,9 +216,10 @@ struct NodeEditorSheet: View {
                 allowInsecureTLS: allowInsecureTLS
             )
         case .sshTunnel:
+            guard let port = NodeConfig.parsePort(sshRemotePort) else { return nil }
             connection = .sshTunnel(
                 sshHost: sshTunnelHost.trimmingCharacters(in: .whitespacesAndNewlines),
-                remotePort: Int(sshRemotePort) ?? 9199
+                remotePort: port
             )
         }
 
@@ -201,9 +236,9 @@ struct NodeEditorSheet: View {
     }
 
     private func runTest() {
+        guard let candidate = buildNodeConfig() else { return }
         isTesting = true
         testStatus = nil
-        let candidate = buildNodeConfig()
         let input = testInput
         Task {
             let result = await appState.testConnection(node: candidate, token: input.token)
@@ -220,9 +255,10 @@ struct NodeEditorSheet: View {
     }
 
     private func save() {
-        let node = buildNodeConfig()
+        guard let node = buildNodeConfig() else { return }
         do {
-            try appState.upsertNode(node, token: token)
+            // An unchanged token is left alone: it also looks empty when the Keychain cannot be read.
+            try appState.upsertNode(node, token: cleanToken == storedToken ? nil : cleanToken)
             dismiss()
         } catch {
             testStatus = "保存失败：\(error.localizedDescription)"

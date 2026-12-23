@@ -29,6 +29,14 @@ struct CpuSample {
 /// samples of the last collection are kept here, by container ID.
 type CpuSamples = HashMap<String, CpuSample>;
 
+#[derive(Debug, PartialEq)]
+enum DockerError {
+    /// Nobody serves the socket, or the agent may not use it.
+    Unavailable,
+    /// The daemon is there, but gave no usable answer, for example because the machine is busy.
+    NoAnswer,
+}
+
 pub struct DockerCollector {
     configured_socket: Option<String>,
     cpu_samples: Mutex<CpuSamples>,
@@ -42,22 +50,29 @@ impl DockerCollector {
         }
     }
 
-    pub async fn collect(&self) -> DockerMetrics {
-        let Some(socket_path) = self.resolve_socket() else {
-            return DockerMetrics::default();
-        };
-
-        match self.collect_from_socket(&socket_path).await {
-            Ok(metrics) => metrics,
-            Err(_) => DockerMetrics {
-                available: false,
-                socket: Some(socket_path.to_string_lossy().to_string()),
-                ..DockerMetrics::default()
-            },
-        }
+    /// None if a daemon is there but does not answer, which says nothing about its containers.
+    pub async fn collect(&self) -> Option<DockerMetrics> {
+        self.collect_from_first(&self.sockets()).await
     }
 
-    async fn collect_from_socket(&self, socket_path: &Path) -> Result<DockerMetrics, String> {
+    /// Uses the first socket that answers, because a Docker tool that is stopped or was replaced can
+    /// leave its socket file behind.
+    async fn collect_from_first(&self, sockets: &[PathBuf]) -> Option<DockerMetrics> {
+        let mut has_silent_daemon = false;
+        for socket in sockets {
+            match self.collect_from_socket(socket).await {
+                Ok(metrics) => return Some(metrics),
+                Err(DockerError::NoAnswer) => has_silent_daemon = true,
+                Err(DockerError::Unavailable) => {}
+            }
+        }
+        (!has_silent_daemon).then(|| DockerMetrics {
+            socket: sockets.first().map(|s| s.to_string_lossy().to_string()),
+            ..DockerMetrics::default()
+        })
+    }
+
+    async fn collect_from_socket(&self, socket_path: &Path) -> Result<DockerMetrics, DockerError> {
         let previous = self
             .cpu_samples
             .lock()
@@ -65,7 +80,7 @@ impl DockerCollector {
             .unwrap_or_default();
         let raw_list = unix_http_get(socket_path, "/containers/json?all=1").await?;
         let api_containers: Vec<ApiContainer> =
-            serde_json::from_slice(&raw_list).map_err(|e| format!("parse containers: {e}"))?;
+            serde_json::from_slice(&raw_list).map_err(|_| DockerError::NoAnswer)?;
 
         let mut running_count = 0u32;
         let mut stopped_count = 0u32;
@@ -158,20 +173,18 @@ impl DockerCollector {
         })
     }
 
-    fn resolve_socket(&self) -> Option<PathBuf> {
+    /// The existing sockets to try, in order. An explicit choice is the only one.
+    fn sockets(&self) -> Vec<PathBuf> {
         if let Some(explicit) = &self.configured_socket {
             let p = PathBuf::from(explicit);
-            if p.exists() {
-                return Some(p);
-            }
-            return None;
+            return if p.exists() { vec![p] } else { Vec::new() };
         }
 
         if let Ok(docker_host) = std::env::var("DOCKER_HOST") {
             if let Some(stripped) = docker_host.strip_prefix("unix://") {
                 let p = PathBuf::from(stripped);
                 if p.exists() {
-                    return Some(p);
+                    return vec![p];
                 }
             }
         }
@@ -185,7 +198,8 @@ impl DockerCollector {
             candidates.push(h.join(".rd/docker.sock"));
         }
 
-        candidates.into_iter().find(|p| p.exists())
+        candidates.retain(|p| p.exists());
+        candidates
     }
 }
 
@@ -246,15 +260,15 @@ fn short_id(id: &str) -> String {
     id.chars().take(12).collect()
 }
 
-async fn unix_http_get(socket_path: &Path, uri_path: &str) -> Result<Vec<u8>, String> {
+async fn unix_http_get(socket_path: &Path, uri_path: &str) -> Result<Vec<u8>, DockerError> {
     tokio::time::timeout(REQUEST_TIMEOUT, async move {
         let stream = UnixStream::connect(socket_path)
             .await
-            .map_err(|e| format!("connect unix socket: {e}"))?;
+            .map_err(|_| DockerError::Unavailable)?;
         let io = TokioIo::new(stream);
         let (mut sender, conn) = http1::handshake(io)
             .await
-            .map_err(|e| format!("http1 handshake: {e}"))?;
+            .map_err(|_| DockerError::NoAnswer)?;
 
         tokio::spawn(async move {
             let _ = conn.await;
@@ -266,26 +280,26 @@ async fn unix_http_get(socket_path: &Path, uri_path: &str) -> Result<Vec<u8>, St
             .header("Host", "localhost")
             .header("Connection", "close")
             .body(Empty::<Bytes>::new())
-            .map_err(|e| format!("build request: {e}"))?;
+            .map_err(|_| DockerError::NoAnswer)?;
 
         let resp = sender
             .send_request(req)
             .await
-            .map_err(|e| format!("send request: {e}"))?;
+            .map_err(|_| DockerError::NoAnswer)?;
 
         if !resp.status().is_success() {
-            return Err(format!("docker api status {}", resp.status()));
+            return Err(DockerError::NoAnswer);
         }
 
         let collected = resp
             .into_body()
             .collect()
             .await
-            .map_err(|e| format!("read body: {e}"))?;
+            .map_err(|_| DockerError::NoAnswer)?;
         Ok(collected.to_bytes().to_vec())
     })
     .await
-    .map_err(|_| "docker unix socket request timed out".to_string())?
+    .map_err(|_| DockerError::NoAnswer)?
 }
 
 #[derive(Debug, Deserialize)]
@@ -368,6 +382,60 @@ mod tests {
         );
         assert_eq!(compute_cpu_percent(previous, sample(1_000, 5)), None);
         assert_eq!(compute_cpu_percent(previous, previous), None);
+    }
+
+    #[tokio::test]
+    async fn skips_a_socket_that_nobody_serves() {
+        let path = |name: &str| {
+            std::env::temp_dir().join(format!("pulse-agent-{name}-{}.sock", std::process::id()))
+        };
+        let (stale, live) = (path("stale"), path("live"));
+        for sock in [&stale, &live] {
+            let _ = std::fs::remove_file(sock);
+        }
+        // Closing a listener leaves its socket file behind.
+        drop(UnixListener::bind(&stale).expect("bind stale socket"));
+        let listener = UnixListener::bind(&live).expect("bind live socket");
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let _ = stream.read(&mut [0u8; 2048]).await;
+            let answer = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]";
+            let _ = stream.write_all(answer).await;
+        });
+
+        let collector = DockerCollector::new(None);
+        let found = collector
+            .collect_from_first(&[stale.clone(), live.clone()])
+            .await
+            .unwrap();
+        assert!(found.available);
+        assert_eq!(found.socket.as_deref(), live.to_str());
+
+        let missing = collector
+            .collect_from_first(std::slice::from_ref(&stale))
+            .await
+            .unwrap();
+        assert!(!missing.available);
+        assert_eq!(missing.socket.as_deref(), stale.to_str());
+
+        server.await.unwrap();
+        for sock in [&stale, &live] {
+            let _ = std::fs::remove_file(sock);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_daemon_that_does_not_answer_is_not_reported_as_missing() {
+        let sock =
+            std::env::temp_dir().join(format!("pulse-agent-silent-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let _listener = UnixListener::bind(&sock).expect("bind silent socket");
+        let collector = DockerCollector::new(None);
+        let found = collector
+            .collect_from_first(std::slice::from_ref(&sock))
+            .await;
+        assert_eq!(found, None);
+        let _ = std::fs::remove_file(&sock);
     }
 
     #[tokio::test]

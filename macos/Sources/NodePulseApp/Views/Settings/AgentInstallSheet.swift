@@ -17,12 +17,27 @@ struct AgentInstallSheet: View {
     @State private var copiedCommand = false
     @State private var copiedToken = false
 
-    private var commandText: String {
-        QuickActionRunner.buildAgentInstallCommand(
+    /// Pasted tokens often come with a space or line break.
+    private var cleanToken: String {
+        token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var inputError: String? {
+        if NodeConfig.parsePort(port) == nil { return "端口必须是 1 到 65535 之间的数字" }
+        if !QuickActionRunner.isValidAgentToken(cleanToken) {
+            return "Token 至少需要 16 个字符，且不能包含空格、引号、反斜杠或中文等特殊字符"
+        }
+        return nil
+    }
+
+    /// Nil while an input is invalid.
+    private var commandText: String? {
+        guard inputError == nil, let port = NodeConfig.parsePort(port) else { return nil }
+        return QuickActionRunner.buildAgentInstallCommand(
             os: targetOS.key,
-            token: token,
+            token: cleanToken,
             listen: listenMode,
-            port: Int(port) ?? 9199
+            port: port
         )
     }
 
@@ -34,6 +49,10 @@ struct AgentInstallSheet: View {
                 Text("默认仅监听本机 Tailscale 地址（100.64.0.0/10），确保内网隔离安全。")
                     .font(.pulse(.caption))
                     .foregroundStyle(.secondary)
+                Text("请先在远端机器克隆 node-pulse 仓库，进入 agent 目录运行 cargo build --release，再在该目录执行下面的命令。")
+                    .font(.pulse(.caption))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             GlassSegmentedControl(
@@ -64,7 +83,8 @@ struct AgentInstallSheet: View {
                 .controlSize(.small)
             }
 
-            Text(commandText)
+            Text(commandText ?? inputError ?? "")
+                .foregroundStyle(commandText == nil ? .red : .primary)
                 .font(.system(size: 11, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(12)
@@ -81,16 +101,19 @@ struct AgentInstallSheet: View {
                     Spacer()
 
                     Button(copiedToken ? "已复制 Token ✓" : "复制 Token") {
-                        QuickActionRunner.copyToClipboard(token)
+                        QuickActionRunner.copyToClipboard(cleanToken)
                         copiedToken = true
                     }
+                    .disabled(!QuickActionRunner.isValidAgentToken(cleanToken))
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
 
                     Button(copiedCommand ? "已复制命令 ✓" : "复制安装命令") {
+                        guard let commandText else { return }
                         QuickActionRunner.copyToClipboard(commandText)
                         copiedCommand = true
                     }
+                    .disabled(commandText == nil)
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
                 }

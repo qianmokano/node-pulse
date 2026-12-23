@@ -36,4 +36,12 @@ struct PrivateNetworkTests {
             Issue.record("unexpected error: \(error)")
         }
     }
+
+    @Test("Only public HTTPS hosts may use the system proxy", arguments: [
+        ("http://100.64.0.2:9199", false), ("http://127.0.0.1:9199", false),
+        ("https://192.168.1.2", false), ("https://example.com", true)
+    ])
+    func systemProxy(url: String, expected: Bool) throws {
+        #expect(NodeStreamClient.usesSystemProxy(for: try #require(URL(string: url))) == expected)
+    }
 }

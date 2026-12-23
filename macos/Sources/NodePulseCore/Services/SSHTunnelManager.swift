@@ -1,6 +1,5 @@
 import Darwin
 import Foundation
-import Synchronization
 
 public enum SSHTunnelError: Error, LocalizedError, Sendable {
     case invalidTarget(String)
@@ -22,42 +21,6 @@ public enum SSHTunnelError: Error, LocalizedError, Sendable {
     }
 }
 
-/// Reads ssh's error output for as long as ssh runs. ssh reports every failed forward there, and it
-/// blocks, which stops the tunnel without ending the process, once nobody empties the pipe.
-private final class ErrorOutput: Sendable {
-    private struct State {
-        var tail = Data()
-        var isComplete = false
-    }
-
-    private static let maxBytes = 4096
-    private let state = Mutex(State())
-    let pipe = Pipe()
-
-    init() {
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            if data.isEmpty { handle.readabilityHandler = nil }
-            self?.state.withLock { state in
-                state.tail = Data((state.tail + data).suffix(Self.maxBytes))
-                if data.isEmpty { state.isComplete = true }
-            }
-        }
-    }
-
-    deinit { pipe.fileHandleForReading.readabilityHandler = nil }
-
-    /// Call after ssh has exited. The wait is limited because a helper process that ssh started can keep
-    /// the pipe open.
-    func finalText() async -> String {
-        for _ in 0..<50 where !state.withLock({ $0.isComplete }) {
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return String(decoding: state.withLock { $0.tail }, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
 /// Manages local `ssh -N -L` forwarding processes for non-Tailscale remote agents.
 public actor SSHTunnelManager {
     /// Shared by every caller waiting for the same ssh process.
@@ -66,13 +29,13 @@ public actor SSHTunnelManager {
         let remotePort: Int
         let localPort: UInt16
         let process: Process
-        let errorOutput: ErrorOutput
+        let errorOutput: ProcessOutput
         let startedAt = SuspendingClock.now
         var isReady = false
         /// Set when the tunnel was ended here, so ssh itself reported nothing.
         var failure: String?
 
-        init(sshHost: String, remotePort: Int, localPort: UInt16, process: Process, errorOutput: ErrorOutput) {
+        init(sshHost: String, remotePort: Int, localPort: UInt16, process: Process, errorOutput: ProcessOutput) {
             self.sshHost = sshHost
             self.remotePort = remotePort
             self.localPort = localPort
@@ -133,12 +96,17 @@ public actor SSHTunnelManager {
             "-o", "ConnectTimeout=8",
             "-o", "ServerAliveInterval=15",
             "-o", "ServerAliveCountMax=3",
+            // With connection sharing from the user's configuration, the forward would belong to a
+            // master process that is not tracked here and outlives this one.
+            "-o", "ControlMaster=no",
+            "-o", "ControlPath=none",
             "-L", "127.0.0.1:\(localPort):127.0.0.1:\(remotePort)"
         ]
         args.append(contentsOf: QuickActionRunner.parseSSHArguments(trimmedHost))
         process.arguments = args
 
-        let errorOutput = ErrorOutput()
+        // ssh reports every failed forward here for as long as it runs.
+        let errorOutput = ProcessOutput(maxBytes: 4096)
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errorOutput.pipe
 

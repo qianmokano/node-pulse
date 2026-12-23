@@ -184,6 +184,16 @@ public enum QuickActionRunner {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// Whether the agent and its installers accept `token`. They need 16 characters, write it into a quoted
+    /// string of the configuration, and compare it with an HTTP header.
+    public static func isValidAgentToken(_ token: String) -> Bool {
+        token.count >= 16 && token.unicodeScalars.allSatisfy {
+            ("!"..."~").contains($0) && $0 != "\"" && $0 != "\\"
+        }
+    }
+
+    /// For the `agent` folder of the repository, after `cargo build --release`.
+    /// Without a comment line, which zsh would try to run.
     public static func buildAgentInstallCommand(
         os: String,
         token: String,
@@ -193,15 +203,9 @@ public enum QuickActionRunner {
         let safeToken = shellQuote(token)
         let safeListen = shellQuote(listen)
         if os.lowercased().contains("mac") || os.lowercased().contains("darwin") {
-            return """
-            # macOS (Apple Silicon / LaunchAgent, 无需 sudo)
-            PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-macos.sh ./pulse-agent
-            """
+            return "PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./deploy/launchd/install-macos.sh target/release/pulse-agent"
         }
-        return """
-        # Linux (systemd)
-        sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-linux.sh ./pulse-agent
-        """
+        return "sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./deploy/systemd/install-linux.sh target/release/pulse-agent"
     }
 
     public static func isAppInstalled(bundleIdentifier: String) -> Bool {

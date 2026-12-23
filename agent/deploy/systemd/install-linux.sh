@@ -13,6 +13,7 @@ SERVICE_DST="/etc/systemd/system/pulse-agent.service"
 LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
 PORT="${PULSE_PORT:-9199}"
 TOKEN="${PULSE_TOKEN:-}"
+TOKEN_IGNORED=false
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Error: please run as root (e.g. sudo PULSE_TOKEN=... $0 $BIN_SRC)" >&2
@@ -22,6 +23,14 @@ fi
 if [[ ! -f "${BIN_SRC}" ]]; then
   echo "Error: agent binary not found at ${BIN_SRC}" >&2
   exit 1
+fi
+
+# The agent refuses such tokens, and later runs would keep the broken configuration.
+if [[ ! -f "${CONFIG_FILE}" && -n "${TOKEN}" ]]; then
+  if [[ "${#TOKEN}" -lt 16 || "${TOKEN}" =~ [^[:graph:]] || "${TOKEN}" == *[\"\\]* ]]; then
+    echo "Error: the token needs at least 16 characters, without spaces, quotes or backslashes" >&2
+    exit 1
+  fi
 fi
 
 if ! id -u pulse-agent >/dev/null 2>&1; then
@@ -54,6 +63,9 @@ EOF
   echo "Created ${CONFIG_FILE}"
 else
   echo "Keeping existing ${CONFIG_FILE}"
+  if [[ -n "${TOKEN}" ]] && ! grep -qF "token = \"${TOKEN}\"" "${CONFIG_FILE}"; then
+    TOKEN_IGNORED=true
+  fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -93,8 +105,20 @@ systemctl daemon-reload
 systemctl enable pulse-agent.service
 # Unlike `enable --now`, this also replaces an older version that is already running.
 systemctl restart pulse-agent.service
+# An agent that cannot start exits within a few seconds, after systemctl already reported success.
+sleep 6
 systemctl status --no-pager pulse-agent.service || true
 
 echo ""
+if ! systemctl is-active --quiet pulse-agent.service; then
+  echo "Error: pulse-agent is installed, but does not keep running." >&2
+  echo "See: journalctl -u pulse-agent.service" >&2
+  exit 1
+fi
 echo "pulse-agent installed and started."
 echo "Config: ${CONFIG_FILE}"
+if "${TOKEN_IGNORED}"; then
+  echo ""
+  echo "Warning: the given token was NOT used, because a configuration already exists." >&2
+  echo "Use the token in ${CONFIG_FILE} in the app, or change it there and restart the agent." >&2
+fi

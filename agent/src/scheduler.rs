@@ -8,6 +8,9 @@ use crate::collector::CollectorSuite;
 use crate::model::{HistoryPoint, TelemetrySnapshot};
 use crate::ringbuf::RingBuffer;
 
+/// The agent listens only after the first collection, so a stuck collector must not hold it up for long.
+const FIRST_COLLECTION_LIMIT: Duration = Duration::from_secs(3);
+
 pub struct TelemetryScheduler {
     latest_tx: watch::Sender<Arc<TelemetrySnapshot>>,
     history: Arc<RwLock<RingBuffer<HistoryPoint>>>,
@@ -22,8 +25,12 @@ impl TelemetryScheduler {
         top_processes: usize,
         docker_socket: Option<String>,
     ) -> Self {
-        let suite = Arc::new(CollectorSuite::new(top_processes, docker_socket));
-        refresh_slow(&suite, slow_interval).await;
+        let suite = Arc::new(CollectorSuite::new(
+            top_processes,
+            docker_socket,
+            slow_interval,
+        ));
+        refresh_slow(&suite, FIRST_COLLECTION_LIMIT).await;
         let initial = Arc::new(suite.collect_fast().await);
 
         let mut rb = RingBuffer::new(history_capacity);
@@ -65,6 +72,7 @@ impl TelemetryScheduler {
         {
             let suite = suite.clone();
             let shutdown = shutdown.clone();
+            let limit = slow_interval.max(Duration::from_secs(3));
             tokio::spawn(async move {
                 let mut ticker = tokio::time::interval(slow_interval);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -73,7 +81,7 @@ impl TelemetryScheduler {
                     tokio::select! {
                         _ = shutdown.notified() => break,
                         _ = ticker.tick() => {
-                            refresh_slow(&suite, slow_interval).await;
+                            refresh_slow(&suite, limit).await;
                         }
                     }
                 }
@@ -122,8 +130,7 @@ impl TelemetryScheduler {
     }
 }
 
-async fn refresh_slow(suite: &CollectorSuite, interval: Duration) {
-    let limit = interval.max(Duration::from_secs(3));
+async fn refresh_slow(suite: &CollectorSuite, limit: Duration) {
     if tokio::time::timeout(limit, suite.refresh_slow())
         .await
         .is_err()

@@ -57,13 +57,14 @@ struct MetricBarView: View {
 
 struct MetricRingGauge: View {
     let title: String
-    let percent: Double
+    /// Nil if the value is unknown.
+    let percent: Double?
     let subtitle: String
     var alertAt: Double = PulseMetrics.defaultAlertPercent
 
     @Environment(\.isStaleData) private var isStale
 
-    private var clamped: Double { min(max(percent, 0), 100) }
+    private var clamped: Double { min(max(percent ?? 0, 0), 100) }
     private var ringColor: Color {
         isStale ? PulseMetrics.stale : PulseMetrics.thresholdColor(for: clamped, alertAt: alertAt)
     }
@@ -85,7 +86,7 @@ struct MetricRingGauge: View {
                     .rotationEffect(.degrees(-90))
                     .animation(.snappy(duration: 0.4), value: clamped)
 
-                Text(String(format: "%.0f%%", clamped))
+                Text(percent == nil ? "—" : String(format: "%.0f%%", clamped))
                     .font(.pulse(.body, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())

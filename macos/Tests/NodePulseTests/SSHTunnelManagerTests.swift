@@ -4,12 +4,13 @@ import Testing
 
 /// Stands in for ssh: opens the forwarded port after a delay, and never for the host "silent".
 /// The host "noisy" first writes more errors than a pipe holds, and "refused" fails at once.
-/// Appends its process ID to the file next to it with the extension "pids".
+/// Appends its process ID to the file next to it with the extension "pids", and its arguments to "args".
 func makeFakeSSH() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("fake-ssh-\(UUID().uuidString)")
     try """
     #!/bin/zsh
     echo $$ >> $0.pids
+    echo "$@" >> $0.args
     for arg; do case $arg in 127.0.0.1:*:127.0.0.1:*) port=${${arg#*:}%%:*};; esac; done
     [[ ${@[-1]} == silent ]] && exec /bin/sleep 30
     [[ ${@[-1]} == refused ]] && { echo "Connection refused" >&2; exit 255; }
@@ -29,6 +30,7 @@ func fakeSSHProcessIDs(_ ssh: URL) -> [pid_t] {
 func removeFakeSSH(_ ssh: URL) {
     try? FileManager.default.removeItem(at: ssh)
     try? FileManager.default.removeItem(at: ssh.appendingPathExtension("pids"))
+    try? FileManager.default.removeItem(at: ssh.appendingPathExtension("args"))
 }
 
 @Suite("SSH Tunnel Manager")
@@ -55,6 +57,17 @@ struct SSHTunnelManagerTests {
         let second = try await manager.ensureTunnel(nodeID: id, sshHost: "host", remotePort: 9199)
         #expect(try isListening(second))
         #expect(try await first == second)
+        await manager.stopAll()
+    }
+
+    @Test("A tunnel does not share a connection that would outlive it")
+    func noConnectionSharing() async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let manager = SSHTunnelManager(sshExecutable: ssh)
+        _ = try await manager.ensureTunnel(nodeID: UUID(), sshHost: "host", remotePort: 9199)
+        let arguments = try String(contentsOf: ssh.appendingPathExtension("args"), encoding: .utf8)
+        #expect(arguments.contains("-o ControlMaster=no -o ControlPath=none"))
         await manager.stopAll()
     }
 

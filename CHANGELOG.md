@@ -43,6 +43,30 @@ The agent and the app are versioned separately.
 - Colors in node details now follow the same rule as the cards, and match your alert thresholds.
 - Node details always show disk usage at the top, also on machines with a GPU.
 - Small text is larger, and processes and containers are now compact lists.
+- Requests over plain HTTP or to private addresses no longer go through the system proxy, which could see
+  the token.
+- Fixed the Tailscale import loading forever when Tailscale's command line tool is not installed.
+- Fixed false offline alerts for SSH nodes after the Mac wakes, by reconnecting their tunnels at once.
+- Alerts are now sent once per problem, with a reminder every 6 hours, instead of every 10 minutes.
+- Clearing a node's token now deletes it, instead of silently keeping the old one.
+- An invalid port is now reported instead of being replaced with 9199.
+- Changes that cannot be saved are now reported instead of being lost at the next launch.
+- The start at login switch now shows the state in macOS, and says why it could not be turned on.
+- Fixed temperature sensors with the same name showing the same value.
+- Fixed the copied install command printing an error in zsh.
+- An agent whose data the app cannot read is now shown as offline with the reason, instead of connecting
+  forever.
+- Fixed SSH tunnels failing or being left running when your SSH configuration shares connections with
+  `ControlMaster`.
+- Alerts now also appear while the app is active, such as with its settings open.
+- The copied install command now uses the paths in the repository, and says what to do first.
+- The Tailscale import marks machines that were already added instead of adding them twice.
+- Changing an alert threshold or the terminal no longer reconnects all nodes.
+- Disks or containers that the agent cannot read now show as not responding and turn the menu bar orange,
+  instead of looking healthy and ending their alerts. Needs agent 0.1.3.
+- Addresses starting with `HTTPS://` in capitals now work, and other schemes are reported as invalid.
+- A node can no longer be saved without a valid address.
+- The install command now requires a token that the agent accepts.
 
 ## Agent 0.1.3
 
@@ -56,6 +80,28 @@ The agent and the app are versioned separately.
 - Traffic through VPN interfaces is no longer counted twice.
 - Disk images are no longer listed as disks. On macOS this includes other read-only volumes.
 - CPU temperature on Apple Silicon now uses all CPU sensors.
+- `auto-tailscale` no longer mistakes an internet provider's address in 100.64.0.0/10 for Tailscale.
+- Disks and containers that can no longer be read are now marked as such. Processes are dropped, instead of
+  showing old values.
+- A Docker daemon that is slow to answer is no longer reported as missing.
+- The agent now stops within a few seconds even if a client stalls, and always exits when it cannot start,
+  so that it is restarted.
+- A stuck disk no longer delays the start of the agent by more than a few seconds.
+- Spaces around the configured token are now ignored, instead of rejecting every request.
+- Disks mounted at paths such as `/development` are no longer left out.
+- An interface that appears or disappears no longer shows up as a burst of traffic.
+- `auto-tailscale` now prefers Tailscale over other VPNs on macOS, and logs why it cannot listen.
+- The installers now refuse invalid tokens, and report an agent that does not keep running.
+- CPU temperature on Linux now covers the whole CPU, and is hidden instead of using an SSD's sensor.
+  Mainboard sensors are used only without a better one.
+- Traffic is no longer counted again on bridges, bonds and VLANs.
+- The installers now say when a given token is not used because a configuration already exists.
+- A device mounted at several paths is listed once, so Linux no longer shows `/tmp` and `/var/tmp` as disks.
+  This includes ZFS datasets.
+- Disk usage on Linux now matches `df`, instead of counting space reserved for root as used.
+- Removable drives that Linux desktops mount in `/run/media` are now listed.
+- Containers are now found when another Docker tool left an unused socket behind.
+- The macOS installer now waits for the old agent to stop, so an upgrade no longer leaves it stopped.
 
 ## Agent 0.1.2
 

@@ -39,7 +39,8 @@ cd node-pulse/agent
 cargo build --release
 ```
 
-On macOS (installs a LaunchAgent, no root needed):
+On macOS (installs a LaunchAgent, no root needed; it runs only while that user is logged in to the
+desktop, so turn on automatic login on a Mac without a screen):
 
 ```sh
 ./deploy/launchd/install-macos.sh target/release/pulse-agent
@@ -110,7 +111,7 @@ internet. All endpoints except `/v1/health` require the token. See [SECURITY.md]
 
 - `agent/`: the Rust daemon and its installers
 - `macos/`: the SwiftUI app
-- `protocol/`: JSON schema and fixtures shared by both test suites
+- `protocol/`: JSON schema, checked by the agent tests, and fixtures shared by both test suites
 
 ## Contributing
 

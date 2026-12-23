@@ -16,10 +16,19 @@ PLIST_DST="${PLIST_DIR}/com.kano.pulse-agent.plist"
 LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
 PORT="${PULSE_PORT:-9199}"
 TOKEN="${PULSE_TOKEN:-}"
+TOKEN_IGNORED=false
 
 if [[ ! -f "${BIN_SRC}" ]]; then
   echo "Error: agent binary not found at ${BIN_SRC}" >&2
   exit 1
+fi
+
+# The agent refuses such tokens, and later runs would keep the broken configuration.
+if [[ ! -f "${CONFIG_FILE}" && -n "${TOKEN}" ]]; then
+  if [[ "${#TOKEN}" -lt 16 || "${TOKEN}" =~ [^[:graph:]] || "${TOKEN}" == *[\"\\]* ]]; then
+    echo "Error: the token needs at least 16 characters, without spaces, quotes or backslashes" >&2
+    exit 1
+  fi
 fi
 
 mkdir -p "${BIN_DIR}" "${CONFIG_DIR}" "${LOG_DIR}" "${PLIST_DIR}"
@@ -44,6 +53,9 @@ EOF
   echo "Created ${CONFIG_FILE}"
 else
   echo "Keeping existing ${CONFIG_FILE}"
+  if [[ -n "${TOKEN}" ]] && ! grep -qF "token = \"${TOKEN}\"" "${CONFIG_FILE}"; then
+    TOKEN_IGNORED=true
+  fi
 fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -85,10 +97,32 @@ fi
 
 UID_NUM="$(id -u)"
 launchctl bootout "gui/${UID_NUM}" "${PLIST_DST}" 2>/dev/null || true
-launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DST}"
+# bootout can return before the old agent has stopped, and bootstrap fails until then.
+ATTEMPT=1
+until ERROR="$(launchctl bootstrap "gui/${UID_NUM}" "${PLIST_DST}" 2>&1)"; do
+  if [[ "${ATTEMPT}" -ge 10 ]]; then
+    echo "Error: could not start the LaunchAgent: ${ERROR}" >&2
+    echo "It needs a user who is logged in to the desktop of this Mac." >&2
+    exit 1
+  fi
+  ATTEMPT=$((ATTEMPT + 1))
+  sleep 1
+done
 launchctl kickstart -k "gui/${UID_NUM}/com.kano.pulse-agent"
+# An agent that cannot start exits within a few seconds, after launchctl already reported success.
+sleep 6
+if ! launchctl print "gui/${UID_NUM}/com.kano.pulse-agent" 2>/dev/null | grep -q "state = running"; then
+  echo "Error: pulse-agent is installed, but does not keep running." >&2
+  echo "See: ${LOG_DIR}/pulse-agent.err.log" >&2
+  exit 1
+fi
 
 echo ""
 echo "pulse-agent LaunchAgent installed and started."
 echo "Config: ${CONFIG_FILE}"
 echo "Logs:   ${LOG_DIR}"
+if "${TOKEN_IGNORED}"; then
+  echo ""
+  echo "Warning: the given token was NOT used, because a configuration already exists." >&2
+  echo "Use the token in ${CONFIG_FILE} in the app, or change it there and restart the agent." >&2
+fi

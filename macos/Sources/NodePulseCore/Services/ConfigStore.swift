@@ -32,13 +32,8 @@ public final class ConfigStore: Sendable {
         return (nodes ?? [], invalidFile)
     }
 
-    public func saveNodes(_ nodes: [NodeConfig]) {
-        ensureDirectory()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(nodes) {
-            try? data.write(to: nodesURL, options: .atomic)
-        }
+    public func saveNodes(_ nodes: [NodeConfig]) throws {
+        try save(nodes, to: nodesURL)
     }
 
     public func loadSettings() -> AppSettings {
@@ -58,16 +53,14 @@ public final class ConfigStore: Sendable {
         }
     }
 
-    public func saveSettings(_ settings: AppSettings) {
-        ensureDirectory()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(settings) {
-            try? data.write(to: settingsURL, options: .atomic)
-        }
+    public func saveSettings(_ settings: AppSettings) throws {
+        try save(settings, to: settingsURL)
     }
 
-    private func ensureDirectory() {
-        try? FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
+    private func save(_ value: some Encodable, to url: URL) throws {
+        try FileManager.default.createDirectory(at: baseDirectory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(value).write(to: url, options: .atomic)
     }
 }

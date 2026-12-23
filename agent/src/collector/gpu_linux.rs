@@ -1,7 +1,7 @@
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::collector::system::round1;
@@ -11,24 +11,31 @@ use crate::model::{GpuDevice, GpuMetrics, ThermalMetrics, ThermalSensor};
 const NVIDIA_SMI_TIMEOUT: Duration = Duration::from_secs(10);
 /// The driver may only become ready some time after boot, so a failure is not final.
 const NVIDIA_SMI_RETRY: Duration = Duration::from_secs(60);
+/// A process inside a hung driver cannot be killed, so waiting for its end must be limited.
+const KILL_WAIT: Duration = Duration::from_secs(1);
+/// The rank of a sensor somewhere on the mainboard, which is only used without a better one.
+const GENERIC_SENSOR_RANK: u8 = 3;
 
 pub struct LinuxGpuThermal {
     nvidia_smi_retry_at: Option<Instant>,
+    /// Survived being killed. No other one is started until it ends.
+    stuck_nvidia_smi: Option<Child>,
 }
 
 impl LinuxGpuThermal {
     pub fn new() -> Self {
         Self {
             nvidia_smi_retry_at: None,
+            stuck_nvidia_smi: None,
         }
     }
 
     pub fn collect(&mut self) -> (GpuMetrics, ThermalMetrics) {
         let gpu = self.collect_nvidia();
-        let mut thermal = collect_hwmon_thermal(Path::new("/sys/class/hwmon"));
-        if thermal.sensors.is_empty() {
-            thermal = collect_thermal_zones(Path::new("/sys/class/thermal"));
-        }
+        let mut thermal = collect_thermal(
+            Path::new("/sys/class/hwmon"),
+            Path::new("/sys/class/thermal"),
+        );
 
         if let Some(total_gpu_w) = gpu
             .devices
@@ -49,6 +56,12 @@ impl LinuxGpuThermal {
         {
             return GpuMetrics::default();
         }
+        if let Some(child) = &mut self.stuck_nvidia_smi {
+            if matches!(child.try_wait(), Ok(None)) {
+                return GpuMetrics::default();
+            }
+            self.stuck_nvidia_smi = None;
+        }
 
         let mut command = Command::new("nvidia-smi");
         command.args([
@@ -56,11 +69,12 @@ impl LinuxGpuThermal {
             "--format=csv,noheader,nounits",
         ]);
         match run_with_timeout(command, NVIDIA_SMI_TIMEOUT) {
-            Some(text) => {
+            Ok(text) => {
                 self.nvidia_smi_retry_at = None;
                 parse_nvidia_smi_csv(&text)
             }
-            None => {
+            Err(stuck) => {
+                self.stuck_nvidia_smi = stuck;
                 self.nvidia_smi_retry_at = Some(Instant::now() + NVIDIA_SMI_RETRY);
                 GpuMetrics::default()
             }
@@ -68,34 +82,41 @@ impl LinuxGpuThermal {
     }
 }
 
-/// Returns the output of a successful command, or None if it fails or has to be killed.
+/// Returns the output of a successful command. The error holds the process if it could not be killed.
 /// Only for short output: it is read after the command exits, so it must fit into the pipe.
-fn run_with_timeout(mut command: Command, timeout: Duration) -> Option<String> {
+fn run_with_timeout(mut command: Command, timeout: Duration) -> Result<String, Option<Child>> {
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
-    let deadline = Instant::now() + timeout;
-    let status = loop {
+        .map_err(|_| None)?;
+    let Some(status) = wait_with_limit(&mut child, timeout) else {
+        let _ = child.kill();
+        let is_stuck = wait_with_limit(&mut child, KILL_WAIT).is_none();
+        return Err(is_stuck.then_some(child));
+    };
+    let mut output = Vec::new();
+    let mut stdout = child.stdout.take().ok_or(None)?;
+    stdout.read_to_end(&mut output).map_err(|_| None)?;
+    if !status.success() {
+        return Err(None);
+    }
+    Ok(String::from_utf8_lossy(&output).into_owned())
+}
+
+/// None if the process is still running after `limit`.
+fn wait_with_limit(child: &mut Child, limit: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + limit;
+    loop {
         match child.try_wait() {
-            Ok(Some(status)) => break status,
+            Ok(Some(status)) => return Some(status),
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
+            _ => return None,
         }
-    };
-    let mut output = Vec::new();
-    child.stdout.take()?.read_to_end(&mut output).ok()?;
-    status
-        .success()
-        .then(|| String::from_utf8_lossy(&output).into_owned())
+    }
 }
 
 pub fn parse_nvidia_smi_csv(csv: &str) -> GpuMetrics {
@@ -148,12 +169,67 @@ fn parse_opt_f64(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }
 
-pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
+/// How well a sensor describes the whole CPU, lower is better. None for other parts, such as SSDs.
+fn cpu_sensor_rank(source: &str, label: &str) -> Option<u8> {
+    let source = source.to_lowercase();
+    match source.as_str() {
+        "coretemp" if label.starts_with("Package") => Some(0),
+        "k10temp" | "zenpower" if label == "Tdie" => Some(0),
+        "x86_pkg_temp" => Some(0),
+        // Can include a fixed offset, unlike Tdie.
+        "k10temp" | "zenpower" if label == "Tctl" => Some(1),
+        "coretemp" | "k10temp" | "zenpower" => Some(2),
+        "acpitz" => Some(GENERIC_SENSOR_RANK),
+        _ if ["cpu", "soc", "bigcore", "littlecore"]
+            .iter()
+            .any(|part| source.contains(part)) =>
+        {
+            Some(2)
+        }
+        _ => None,
+    }
+}
+
+/// The hottest of the best-ranked sensors, as there can be several CPUs or cores.
+fn cpu_temperature(ranked: &[(u8, f64)]) -> Option<f64> {
+    let best = ranked.iter().map(|(rank, _)| *rank).min()?;
+    ranked
+        .iter()
+        .filter(|(rank, _)| *rank == best)
+        .map(|(_, temp)| *temp)
+        .reduce(f64::max)
+}
+
+#[derive(Default)]
+struct Temperatures {
+    sensors: Vec<ThermalSensor>,
+    /// Rank and temperature of the sensors that describe the CPU.
+    cpu: Vec<(u8, f64)>,
+}
+
+fn collect_thermal(hwmon: &Path, zones: &Path) -> ThermalMetrics {
+    let mut found = collect_hwmon(hwmon);
+    let best_rank = found.cpu.iter().map(|(rank, _)| *rank).min();
+    if best_rank.is_none_or(|rank| rank >= GENERIC_SENSOR_RANK) {
+        let zones = collect_thermal_zones(zones);
+        found.cpu.extend(zones.cpu);
+        if found.sensors.is_empty() {
+            found.sensors = zones.sensors;
+        }
+    }
+    ThermalMetrics {
+        cpu_temp_c: cpu_temperature(&found.cpu),
+        sensors: found.sensors,
+        ..ThermalMetrics::default()
+    }
+}
+
+fn collect_hwmon(root: &Path) -> Temperatures {
     let mut sensors = Vec::new();
-    let mut preferred_cpu_temp: Option<f64> = None;
+    let mut cpu_temps = Vec::new();
 
     let Ok(entries) = fs::read_dir(root) else {
-        return ThermalMetrics::default();
+        return Temperatures::default();
     };
 
     for entry in entries.flatten() {
@@ -187,20 +263,16 @@ pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
                 .ok()
                 .filter(|s| !s.is_empty());
 
+            if let Some(rank) = cpu_sensor_rank(&chip, label.as_deref().unwrap_or_default()) {
+                cpu_temps.push((rank, temp_c));
+            }
+
             let sensor_name = match (&chip[..], label) {
                 ("", Some(l)) => l,
                 (c, Some(l)) => format!("{c} {l}"),
                 (c, None) if !c.is_empty() => c.to_string(),
                 _ => fname.clone(),
             };
-
-            let is_cpu_chip = matches!(
-                chip.as_str(),
-                "coretemp" | "k10temp" | "zenpower" | "cpu_thermal" | "soc_thermal"
-            );
-            if is_cpu_chip && preferred_cpu_temp.is_none() {
-                preferred_cpu_temp = Some(temp_c);
-            }
 
             sensors.push(ThermalSensor {
                 name: sensor_name,
@@ -210,19 +282,17 @@ pub fn collect_hwmon_thermal(root: &Path) -> ThermalMetrics {
     }
 
     sensors.sort_by(|a, b| a.name.cmp(&b.name));
-    let cpu_temp_c = preferred_cpu_temp.or_else(|| sensors.first().map(|s| s.temp_c));
-
-    ThermalMetrics {
-        cpu_temp_c,
+    Temperatures {
         sensors,
-        ..ThermalMetrics::default()
+        cpu: cpu_temps,
     }
 }
 
-fn collect_thermal_zones(root: &Path) -> ThermalMetrics {
+fn collect_thermal_zones(root: &Path) -> Temperatures {
     let mut sensors = Vec::new();
+    let mut cpu_temps = Vec::new();
     let Ok(entries) = fs::read_dir(root) else {
-        return ThermalMetrics::default();
+        return Temperatures::default();
     };
     for entry in entries.flatten() {
         let dir = entry.path();
@@ -243,16 +313,17 @@ fn collect_thermal_zones(root: &Path) -> ThermalMetrics {
         let ztype = fs::read_to_string(dir.join("type"))
             .map(|s| s.trim().to_string())
             .unwrap_or(name);
+        if let Some(rank) = cpu_sensor_rank(&ztype, "") {
+            cpu_temps.push((rank, temp_c));
+        }
         sensors.push(ThermalSensor {
             name: ztype,
             temp_c,
         });
     }
-    let cpu_temp_c = sensors.first().map(|s| s.temp_c);
-    ThermalMetrics {
-        cpu_temp_c,
+    Temperatures {
         sensors,
-        ..ThermalMetrics::default()
+        cpu: cpu_temps,
     }
 }
 
@@ -269,16 +340,61 @@ mod tests {
     #[test]
     fn commands_that_hang_or_fail_give_no_output() {
         let limit = Duration::from_secs(5);
-        assert_eq!(
-            run_with_timeout(shell("echo ok"), limit).as_deref(),
-            Some("ok\n")
-        );
-        assert_eq!(run_with_timeout(shell("echo no; exit 9"), limit), None);
+        assert_eq!(run_with_timeout(shell("echo ok"), limit).unwrap(), "ok\n");
+        assert!(run_with_timeout(shell("echo no; exit 9"), limit).is_err());
 
         let start = Instant::now();
         let hung = run_with_timeout(shell("exec sleep 30"), Duration::from_millis(100));
-        assert_eq!(hung, None);
+        // It could be killed, so there is nothing left to wait for.
+        assert!(matches!(hung, Err(None)));
         assert!(start.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_stuck_process_blocks_neither_the_collector_nor_later_attempts() {
+        let mut collector = LinuxGpuThermal::new();
+        collector.stuck_nvidia_smi = shell("exec sleep 30").spawn().ok();
+        assert!(!collector.collect_nvidia().available);
+        assert!(collector.stuck_nvidia_smi.is_some());
+
+        let child = collector.stuck_nvidia_smi.as_mut().unwrap();
+        child.kill().unwrap();
+        child.wait().unwrap();
+        collector.collect_nvidia();
+        assert!(collector.stuck_nvidia_smi.is_none());
+    }
+
+    #[test]
+    fn cpu_temperature_ignores_other_parts_and_prefers_the_whole_package() {
+        let root = std::env::temp_dir().join(format!("pulse-agent-hwmon-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let add = |dir: &str, chip: &str, index: u32, label: &str, temp: u32| {
+            let dir = root.join(dir);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("name"), chip).unwrap();
+            fs::write(dir.join(format!("temp{index}_label")), label).unwrap();
+            fs::write(dir.join(format!("temp{index}_input")), temp.to_string()).unwrap();
+        };
+        let zones = root.join("zones");
+        add("hwmon0", "nvme", 1, "Composite", 90_000);
+        assert_eq!(collect_thermal(&root, &zones).cpu_temp_c, None);
+        // A mainboard sensor is used only until there is a better one, also in the thermal zones.
+        add("hwmon3", "acpitz", 1, "", 27_800);
+        assert_eq!(collect_thermal(&root, &zones).cpu_temp_c, Some(27.8));
+        let zone = zones.join("thermal_zone0");
+        fs::create_dir_all(&zone).unwrap();
+        fs::write(zone.join("type"), "x86_pkg_temp").unwrap();
+        fs::write(zone.join("temp"), "85000").unwrap();
+        assert_eq!(collect_thermal(&root, &zones).cpu_temp_c, Some(85.0));
+        fs::remove_dir_all(root.join("hwmon3")).unwrap();
+        add("hwmon1", "coretemp", 2, "Core 0", 70_000);
+        assert_eq!(collect_thermal(&root, &zones).cpu_temp_c, Some(70.0));
+        add("hwmon1", "coretemp", 1, "Package id 0", 61_000);
+        add("hwmon2", "coretemp", 1, "Package id 1", 64_000);
+        let thermal = collect_thermal(&root, &zones);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(thermal.cpu_temp_c, Some(64.0));
+        assert_eq!(thermal.sensors.len(), 4);
     }
 
     #[test]

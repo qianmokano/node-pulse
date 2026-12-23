@@ -1,3 +1,4 @@
+import AppKit
 import NodePulseCore
 import SwiftUI
 
@@ -32,6 +33,10 @@ struct SettingsView: View {
             AgentInstallSheet()
         }
         .nodeDeletionAlert(node: $deletingNode) { appState.deleteNode(id: $0.id) }
+        .onAppear { appState.syncLaunchAtLogin() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            appState.syncLaunchAtLogin()
+        }
     }
 
     private var nodesTab: some View {
@@ -100,42 +105,54 @@ struct SettingsView: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    Button {
-                        showingTailscaleImport = true
-                    } label: {
-                        Label("从 Tailscale 导入", systemImage: "point.3.connected.trianglepath.dotted")
-                    }
-                    .buttonStyle(.glassProminent)
-                    .buttonBorderShape(.capsule)
-
-                    Button {
-                        showingNewNode = true
-                    } label: {
-                        Label("手动添加", systemImage: "plus")
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
-
-                    Spacer()
-
-                    Button {
-                        showingAgentInstaller = true
-                    } label: {
-                        Label("安装命令", systemImage: "terminal")
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
+            VStack(alignment: .leading, spacing: 8) {
+                if let error = appState.saveError {
+                    SettingsErrorLabel(message: error)
                 }
+                nodeActions
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
         }
     }
 
+    private var nodeActions: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    showingTailscaleImport = true
+                } label: {
+                    Label("从 Tailscale 导入", systemImage: "point.3.connected.trianglepath.dotted")
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+
+                Button {
+                    showingNewNode = true
+                } label: {
+                    Label("手动添加", systemImage: "plus")
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+
+                Spacer()
+
+                Button {
+                    showingAgentInstaller = true
+                } label: {
+                    Label("安装命令", systemImage: "terminal")
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+            }
+        }
+    }
+
     private var generalTab: some View {
         Form {
+            if let error = appState.saveError {
+                SettingsErrorLabel(message: error)
+            }
             Section("状态栏与终端") {
                 Picker("状态栏展示模式", selection: Binding(
                     get: { appState.settings.menuBarDisplayMode },
@@ -158,8 +175,11 @@ struct SettingsView: View {
 
                 Toggle("登录 macOS 时自动启动", isOn: Binding(
                     get: { appState.settings.launchAtLogin },
-                    set: { val in appState.updateSettings { $0.launchAtLogin = val } }
+                    set: { appState.setLaunchAtLogin($0) }
                 ))
+                if let message = appState.loginItemMessage {
+                    SettingsErrorLabel(message: message)
+                }
             }
 
             Section("刷新与省电") {
@@ -209,5 +229,16 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .all)
+    }
+}
+
+struct SettingsErrorLabel: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.pulse(.body, weight: .medium))
+            .foregroundStyle(.red)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

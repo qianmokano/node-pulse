@@ -3,6 +3,7 @@ import Foundation
 public enum TailscaleDiscoveryError: Error, LocalizedError, Sendable {
     case cliNotFound
     case commandFailed(String)
+    case timedOut
 
     public var errorDescription: String? {
         switch self {
@@ -10,6 +11,8 @@ public enum TailscaleDiscoveryError: Error, LocalizedError, Sendable {
             return "未检测到本机 Tailscale CLI（请先安装并登录 Tailscale）"
         case .commandFailed(let msg):
             return "读取 Tailscale 状态失败：\(msg)"
+        case .timedOut:
+            return "Tailscale 没有响应，请确认它正在运行后重试"
         }
     }
 }
@@ -30,28 +33,35 @@ public enum TailscaleDiscovery {
             throw TailscaleDiscoveryError.cliNotFound
         }
 
-        return try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: cliPath)
-            process.arguments = ["status", "--json"]
+        return try await readPeers(cli: URL(fileURLWithPath: cliPath))
+    }
 
-            let stdout = Pipe()
-            let stderr = Pipe()
-            process.standardOutput = stdout
-            process.standardError = stderr
+    static func readPeers(cli: URL, timeout: Duration = .seconds(10)) async throws -> [TailscalePeer] {
+        let process = Process()
+        process.executableURL = cli
+        process.arguments = ["status", "--json"]
+        // The program inside Tailscale.app acts as the app and never answers without this, unless it is
+        // started from a shell.
+        process.environment = ProcessInfo.processInfo.environment
+            .merging(["TAILSCALE_BE_CLI": "1"]) { _, new in new }
 
-            try process.run()
-            let outData = stdout.fileHandleForReading.readDataToEndOfFile()
-            let errData = stderr.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
+        let stdout = ProcessOutput()
+        let stderr = ProcessOutput(maxBytes: 4096)
+        process.standardOutput = stdout.pipe
+        process.standardError = stderr.pipe
+        try process.run()
+        defer { if process.isRunning { process.terminate() } }
 
-            guard process.terminationStatus == 0 else {
-                let errMsg = String(data: errData, encoding: .utf8)?
-                    .trimmingCharacters(in: .whitespacesAndNewlines) ?? "exit \(process.terminationStatus)"
-                throw TailscaleDiscoveryError.commandFailed(errMsg)
-            }
+        let deadline = ContinuousClock.now + timeout
+        while process.isRunning {
+            guard ContinuousClock.now < deadline else { throw TailscaleDiscoveryError.timedOut }
+            try await Task.sleep(for: .milliseconds(50))
+        }
 
-            return try TailscaleStatusParser.parse(data: outData)
-        }.value
+        guard process.terminationStatus == 0 else {
+            let message = await stderr.finalText()
+            throw TailscaleDiscoveryError.commandFailed(message.isEmpty ? "exit \(process.terminationStatus)" : message)
+        }
+        return try TailscaleStatusParser.parse(data: await stdout.finalData())
     }
 }

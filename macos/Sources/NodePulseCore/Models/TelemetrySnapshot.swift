@@ -1,5 +1,8 @@
 import Foundation
 
+/// The protocol version this app understands.
+public let supportedSchemaVersion = 1
+
 public struct HealthResponse: Codable, Sendable, Equatable {
     public let status: String
     public let schemaVersion: Int
@@ -19,10 +22,15 @@ public struct TelemetrySnapshot: Codable, Sendable, Equatable {
     public let cpu: CpuMetrics
     public let memory: MemoryMetrics
     public let disks: [DiskMetrics]
+    /// The agent could not read the disks for a while, so `disks` holds the last known values, if any.
+    /// Nil for agents that do not report this.
+    public let disksStale: Bool?
     public let network: NetworkMetrics
     public let gpu: GpuMetrics
     public let thermal: ThermalMetrics
     public let docker: DockerMetrics
+    /// The same as `disksStale`, for a Docker daemon that no longer answers.
+    public let dockerStale: Bool?
     public let topProcesses: [ProcessMetrics]
 
     public var maxDiskPercent: Double {
@@ -44,6 +52,7 @@ public struct TelemetrySnapshot: Codable, Sendable, Equatable {
             memoryPercent: memory.usedPercent,
             gpuPercent: primaryGpuPercent,
             maxDiskPercent: maxDiskPercent,
+            disksStale: disksStale,
             load1: cpu.load1,
             rxBytesPerSec: network.rxBytesPerSec,
             txBytesPerSec: network.txBytesPerSec,
@@ -53,6 +62,7 @@ public struct TelemetrySnapshot: Codable, Sendable, Equatable {
             dockerRunning: docker.runningCount,
             dockerTotal: docker.runningCount + docker.stoppedCount,
             dockerUnhealthy: docker.unhealthyCount,
+            dockerStale: dockerStale,
             uptimeSeconds: host.uptimeSeconds
         )
     }
@@ -79,6 +89,8 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
     public let memoryPercent: Double
     public let gpuPercent: Double?
     public let maxDiskPercent: Double
+    /// `maxDiskPercent` is the last known value, or 0 if there never was one.
+    public let disksStale: Bool?
     public let load1: Double
     public let rxBytesPerSec: UInt64
     public let txBytesPerSec: UInt64
@@ -89,6 +101,8 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
     public let dockerRunning: Int
     public let dockerTotal: Int
     public let dockerUnhealthy: Int
+    /// The Docker counts are the last known ones.
+    public let dockerStale: Bool?
     public let uptimeSeconds: UInt64
 
     public init(
@@ -101,6 +115,7 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
         memoryPercent: Double,
         gpuPercent: Double?,
         maxDiskPercent: Double,
+        disksStale: Bool? = nil,
         load1: Double,
         rxBytesPerSec: UInt64,
         txBytesPerSec: UInt64,
@@ -110,6 +125,7 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
         dockerRunning: Int,
         dockerTotal: Int,
         dockerUnhealthy: Int,
+        dockerStale: Bool? = nil,
         uptimeSeconds: UInt64
     ) {
         self.schemaVersion = schemaVersion
@@ -121,6 +137,7 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
         self.memoryPercent = memoryPercent
         self.gpuPercent = gpuPercent
         self.maxDiskPercent = maxDiskPercent
+        self.disksStale = disksStale
         self.load1 = load1
         self.rxBytesPerSec = rxBytesPerSec
         self.txBytesPerSec = txBytesPerSec
@@ -130,6 +147,7 @@ public struct SummaryResponse: Codable, Sendable, Equatable {
         self.dockerRunning = dockerRunning
         self.dockerTotal = dockerTotal
         self.dockerUnhealthy = dockerUnhealthy
+        self.dockerStale = dockerStale
         self.uptimeSeconds = uptimeSeconds
     }
 }
@@ -244,8 +262,8 @@ public struct ThermalMetrics: Codable, Sendable, Equatable {
     public let sensors: [ThermalSensor]
 }
 
-public struct ThermalSensor: Codable, Sendable, Equatable, Identifiable {
-    public var id: String { name }
+/// Not identifiable by name: two SSDs of the same kind share one.
+public struct ThermalSensor: Codable, Sendable, Equatable {
     public let name: String
     public let tempC: Double
 }
