@@ -2,12 +2,20 @@ import Foundation
 import Network
 @testable import NodePulse
 import NodePulseCore
+import Synchronization
 import Testing
 
 private final class MemoryTokenStore: TokenStore {
     func saveToken(_ token: String, for nodeID: UUID) throws {}
     func loadToken(for nodeID: UUID) -> String? { "token" }
     func deleteToken(for nodeID: UUID) {}
+}
+
+private final class RecordingTokenStore: TokenStore {
+    private let tokens = Mutex<[UUID: String]>([:])
+    func saveToken(_ token: String, for nodeID: UUID) throws { tokens.withLock { $0[nodeID] = token } }
+    func loadToken(for nodeID: UUID) -> String? { tokens.withLock { $0[nodeID] } }
+    func deleteToken(for nodeID: UUID) { _ = tokens.withLock { $0.removeValue(forKey: nodeID) } }
 }
 
 private final class FailingTokenStore: TokenStore {
@@ -239,5 +247,68 @@ struct AppStateTests {
         await state.handleWake()
         try await waitUntil { kill(old, 0) != 0 && fakeSSHProcessIDs(ssh).count == 2 }
         await state.shutdown()
+    }
+
+    @Test("A cleared token is deleted, and a nil token keeps the stored one")
+    func clearedToken() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        let tokens = RecordingTokenStore()
+        let state = AppState(configStore: ConfigStore(baseDirectory: directory), tokenStore: tokens)
+        let node = NodeConfig(name: "n", connection: .tailscale(host: "100.64.0.2", port: 9199), isEnabled: false)
+        try state.upsertNode(node, token: "secret")
+        try state.upsertNode(node, token: nil)
+        #expect(tokens.loadToken(for: node.id) == "secret")
+        try state.upsertNode(node, token: "")
+        #expect(tokens.loadToken(for: node.id) == nil)
+    }
+
+    @Test("A change that cannot be saved is reported and not applied")
+    func saveFailure() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        let tokens = RecordingTokenStore()
+        let state = AppState(configStore: ConfigStore(baseDirectory: directory), tokenStore: tokens)
+        var node = NodeConfig(name: "n", connection: .tailscale(host: "100.64.0.2", port: 9199), isEnabled: false)
+        try state.upsertNode(node, token: "old")
+
+        // A file in place of the directory makes every write fail.
+        try FileManager.default.removeItem(at: directory)
+        try Data().write(to: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        node.name = "renamed"
+        #expect(throws: (any Error).self) { try state.upsertNode(node, token: "new") }
+        #expect(state.nodes.map(\.name) == ["n"])
+        #expect(tokens.loadToken(for: node.id) == "old")
+
+        state.deleteNode(id: node.id)
+        #expect(state.nodes.count == 1)
+        #expect(tokens.loadToken(for: node.id) == "old")
+        #expect(state.saveError != nil)
+    }
+
+    @Test("The login setting follows what macOS reports")
+    func launchAtLogin() {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")
+        var status = LoginItem.Status.disabled
+        var failure: (any Error)?
+        let item = LoginItem(status: { status }, setEnabled: { enabled in
+            if let failure { throw failure }
+            status = enabled ? .enabled : .disabled
+        })
+        let state = AppState(
+            configStore: ConfigStore(baseDirectory: directory), tokenStore: MemoryTokenStore(), loginItem: item
+        )
+        failure = CocoaError(.featureUnsupported)
+        state.setLaunchAtLogin(true)
+        #expect(!state.settings.launchAtLogin)
+        #expect(state.loginItemMessage != nil)
+
+        failure = nil
+        state.setLaunchAtLogin(true)
+        #expect(state.settings.launchAtLogin)
+        #expect(state.loginItemMessage == nil)
+
+        status = .needsApproval
+        state.syncLaunchAtLogin()
+        #expect(!state.settings.launchAtLogin)
     }
 }

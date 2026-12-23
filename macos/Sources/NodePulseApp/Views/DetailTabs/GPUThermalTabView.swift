@@ -87,7 +87,7 @@ struct GPUThermalTabView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(spacing: 6) {
-                        ForEach(snapshot.thermal.sensors) { sensor in
+                        ForEach(Array(snapshot.thermal.sensors.enumerated()), id: \.offset) { _, sensor in
                             HStack {
                                 Text(sensor.name)
                                     .font(.pulse(.caption))

@@ -247,8 +247,8 @@ public struct ThermalMetrics: Codable, Sendable, Equatable {
     public let sensors: [ThermalSensor]
 }
 
-public struct ThermalSensor: Codable, Sendable, Equatable, Identifiable {
-    public var id: String { name }
+/// Not identifiable by name: two SSDs of the same kind share one.
+public struct ThermalSensor: Codable, Sendable, Equatable {
     public let name: String
     public let tempC: Double
 }

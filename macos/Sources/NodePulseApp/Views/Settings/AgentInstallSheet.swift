@@ -17,12 +17,14 @@ struct AgentInstallSheet: View {
     @State private var copiedCommand = false
     @State private var copiedToken = false
 
-    private var commandText: String {
-        QuickActionRunner.buildAgentInstallCommand(
+    /// Nil while the port is invalid.
+    private var commandText: String? {
+        guard let port = NodeConfig.parsePort(port) else { return nil }
+        return QuickActionRunner.buildAgentInstallCommand(
             os: targetOS.key,
             token: token,
             listen: listenMode,
-            port: Int(port) ?? 9199
+            port: port
         )
     }
 
@@ -64,7 +66,8 @@ struct AgentInstallSheet: View {
                 .controlSize(.small)
             }
 
-            Text(commandText)
+            Text(commandText ?? "端口必须是 1 到 65535 之间的数字")
+                .foregroundStyle(commandText == nil ? .red : .primary)
                 .font(.system(size: 11, design: .monospaced))
                 .textSelection(.enabled)
                 .padding(12)
@@ -88,9 +91,11 @@ struct AgentInstallSheet: View {
                     .buttonBorderShape(.capsule)
 
                     Button(copiedCommand ? "已复制命令 ✓" : "复制安装命令") {
+                        guard let commandText else { return }
                         QuickActionRunner.copyToClipboard(commandText)
                         copiedCommand = true
                     }
+                    .disabled(commandText == nil)
                     .buttonStyle(.glassProminent)
                     .buttonBorderShape(.capsule)
                 }

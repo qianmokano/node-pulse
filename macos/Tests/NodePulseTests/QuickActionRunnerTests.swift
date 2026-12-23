@@ -54,4 +54,15 @@ struct QuickActionRunnerTests {
         #expect(settings.terminalApp == .system)
         #expect(settings.menuBarDisplayMode == .minimal)
     }
+
+    @Test("The install command is a single line that any shell can run", arguments: ["linux", "macos"])
+    func installCommand(os: String) {
+        let command = QuickActionRunner.buildAgentInstallCommand(os: os, token: "t")
+        #expect(!command.contains("\n") && !command.contains("#"))
+    }
+
+    @Test("Accepts only valid ports", arguments: [("9199", 9199), (" 80 ", 80), ("", nil), ("0", nil), ("65536", nil), ("91x", nil)])
+    func ports(text: String, port: Int?) {
+        #expect(NodeConfig.parsePort(text) == port)
+    }
 }

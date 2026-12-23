@@ -184,6 +184,7 @@ public enum QuickActionRunner {
             .replacingOccurrences(of: "=", with: "")
     }
 
+    /// Without a comment line, which zsh would try to run.
     public static func buildAgentInstallCommand(
         os: String,
         token: String,
@@ -193,15 +194,9 @@ public enum QuickActionRunner {
         let safeToken = shellQuote(token)
         let safeListen = shellQuote(listen)
         if os.lowercased().contains("mac") || os.lowercased().contains("darwin") {
-            return """
-            # macOS (Apple Silicon / LaunchAgent, 无需 sudo)
-            PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-macos.sh ./pulse-agent
-            """
+            return "PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-macos.sh ./pulse-agent"
         }
-        return """
-        # Linux (systemd)
-        sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-linux.sh ./pulse-agent
-        """
+        return "sudo PULSE_TOKEN=\(safeToken) PULSE_LISTEN=\(safeListen) PULSE_PORT=\(port) ./install-linux.sh ./pulse-agent"
     }
 
     public static func isAppInstalled(bundleIdentifier: String) -> Bool {

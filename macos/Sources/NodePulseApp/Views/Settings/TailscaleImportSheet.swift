@@ -118,6 +118,10 @@ struct TailscaleImportSheet: View {
                     }
                 }
 
+                if NodeConfig.parsePort(portText) == nil {
+                    SettingsErrorLabel(message: "端口必须是 1 到 65535 之间的数字")
+                }
+
                 if let importError {
                     Label(importError, systemImage: "exclamationmark.triangle.fill")
                         .font(.pulse(.body, weight: .medium))
@@ -137,7 +141,7 @@ struct TailscaleImportSheet: View {
                         }
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
-                        .disabled(selectedIDs.isEmpty)
+                        .disabled(selectedIDs.isEmpty || NodeConfig.parsePort(portText) == nil)
                     }
                 }
             }
@@ -163,7 +167,8 @@ struct TailscaleImportSheet: View {
     }
 
     private func importSelected() {
-        let port = Int(portText) ?? 9199
+        guard let port = NodeConfig.parsePort(portText) else { return }
+        let token = sharedToken.trimmingCharacters(in: .whitespacesAndNewlines)
         let count = selectedIDs.count
         importError = nil
         for peer in peers where selectedIDs.contains(peer.id) {
@@ -173,7 +178,7 @@ struct TailscaleImportSheet: View {
                 sshTarget: peer.preferredAddress
             )
             do {
-                try appState.upsertNode(node, token: sharedToken.isEmpty ? nil : sharedToken)
+                try appState.upsertNode(node, token: token.isEmpty ? nil : token)
                 // Trying again after an error must not import this one twice.
                 selectedIDs.remove(peer.id)
             } catch {

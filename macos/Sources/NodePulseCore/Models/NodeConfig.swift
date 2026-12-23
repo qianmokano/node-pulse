@@ -152,6 +152,13 @@ public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
         self.isEnabled = isEnabled
     }
 
+    /// Nil unless `text` is a port number.
+    public static func parsePort(_ text: String) -> Int? {
+        guard let port = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              (1...65535).contains(port) else { return nil }
+        return port
+    }
+
     public var effectiveSSHTarget: String {
         let trimmed = sshTarget.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
@@ -192,6 +199,28 @@ public struct AppSettings: Codable, Sendable, Equatable {
         self.cpuAlertThreshold = cpuAlertThreshold
         self.diskAlertThreshold = diskAlertThreshold
         self.launchAtLogin = launchAtLogin
+    }
+}
+
+extension AppSettings {
+    /// A missing or unknown value, from an older or newer version of the app, must not reset the others.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func value<T: Decodable>(_ key: CodingKeys, default fallback: T) -> T {
+            (try? container.decodeIfPresent(T.self, forKey: key)) ?? fallback
+        }
+        let defaults = AppSettings()
+        self.init(
+            terminalApp: value(.terminalApp, default: defaults.terminalApp),
+            menuBarDisplayMode: value(.menuBarDisplayMode, default: defaults.menuBarDisplayMode),
+            backgroundPollSeconds: value(.backgroundPollSeconds, default: defaults.backgroundPollSeconds),
+            pinnedPollSeconds: value(.pinnedPollSeconds, default: defaults.pinnedPollSeconds),
+            activeStreamSeconds: value(.activeStreamSeconds, default: defaults.activeStreamSeconds),
+            alertsEnabled: value(.alertsEnabled, default: defaults.alertsEnabled),
+            cpuAlertThreshold: value(.cpuAlertThreshold, default: defaults.cpuAlertThreshold),
+            diskAlertThreshold: value(.diskAlertThreshold, default: defaults.diskAlertThreshold),
+            launchAtLogin: value(.launchAtLogin, default: defaults.launchAtLogin)
+        )
     }
 }
 

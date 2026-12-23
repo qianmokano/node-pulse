@@ -48,6 +48,12 @@ The agent and the app are versioned separately.
 - Fixed the Tailscale import loading forever when Tailscale's command line tool is not installed.
 - Fixed false offline alerts for SSH nodes after the Mac wakes, by reconnecting their tunnels at once.
 - Alerts are now sent once per problem, with a reminder every 6 hours, instead of every 10 minutes.
+- Clearing a node's token now deletes it, instead of silently keeping the old one.
+- An invalid port is now reported instead of being replaced with 9199.
+- Changes that cannot be saved are now reported instead of being lost at the next launch.
+- The start at login switch now shows the state in macOS, and says why it could not be turned on.
+- Fixed temperature sensors with the same name showing the same value.
+- Fixed the copied install command printing an error in zsh.
 - An agent whose data the app cannot read is now shown as offline with the reason, instead of connecting
   forever.
 
