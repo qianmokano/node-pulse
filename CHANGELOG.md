@@ -5,6 +5,11 @@ The agent and the app are versioned separately.
 ## App (unreleased)
 
 - Added an app icon and a matching menu bar icon.
+- SSH now opens in the system's default terminal unless you pick one in Settings. Added Otty.
+- The panel now fits its content. Quit moved from the footer to the gear menu.
+- The CPU chart on each card is labeled and scales to its recent peak.
+- Fixed the SSH button failing with a syntax error when iTerm2 is installed as `iTerm.app`.
+- Error messages no longer show a green check mark, and stay visible longer.
 
 ## Agent 0.1.2
 

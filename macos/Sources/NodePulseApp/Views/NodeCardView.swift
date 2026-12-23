@@ -121,13 +121,20 @@ struct NodeCardView: View {
                 }
             }
 
-            SparklineView(
-                points: state.history,
-                valueKeyPath: \.cpuPercent,
-                tint: PulseMetrics.thresholdColor(for: summary.cpuPercent),
-                height: 38
-            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text("CPU 趋势")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                SparklineView(
+                    points: state.history,
+                    valueKeyPath: \.cpuPercent,
+                    tint: PulseMetrics.thresholdColor(for: summary.cpuPercent),
+                    height: 34,
+                    fitsToPeak: true
+                )
+            }
             .frame(width: 72)
+            .help("近期 CPU 占用，纵轴按峰值缩放")
         }
     }
 

@@ -128,7 +128,7 @@ struct NodeDetailView: View {
                 Button {
                     appState.openSSH(for: node)
                 } label: {
-                    Label("SSH · \(appState.settings.terminalApp.rawValue)", systemImage: "terminal")
+                    Label("SSH · \(appState.activeTerminal.title)", systemImage: "terminal")
                         .font(.system(size: 11.5, weight: .semibold))
                         .frame(maxWidth: .infinity)
                 }

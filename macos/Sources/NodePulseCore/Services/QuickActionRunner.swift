@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import UniformTypeIdentifiers
 
 public enum QuickActionError: Error, LocalizedError, Sendable {
     case invalidSSHTarget(String)
@@ -70,11 +71,12 @@ public enum QuickActionRunner {
             .replacingOccurrences(of: "\"", with: "\\\"")
     }
 
-    /// Generates AppleScript for iTerm2 (default) to open a new tab (or window) and run the SSH command.
+    /// Generates AppleScript for iTerm2 to open a new tab (or window) and run the SSH command.
+    /// Targets the bundle ID because the app's name differs between installs ("iTerm" or "iTerm2").
     public static func iTerm2AppleScript(command: String) -> String {
         let escaped = escapeForAppleScript(command)
         return """
-        tell application "iTerm2"
+        tell application id "com.googlecode.iterm2"
             activate
             if (count of windows) is 0 then
                 create window with default profile command "\(escaped)"
@@ -97,10 +99,33 @@ public enum QuickActionRunner {
         """
     }
 
+    /// Otty accepts Terminal's `do script`, which opens a new window.
+    public static func ottyAppleScript(command: String) -> String {
+        let escaped = escapeForAppleScript(command)
+        return """
+        tell application id "io.appmakes.otty"
+            activate
+            do script "\(escaped)"
+        end tell
+        """
+    }
+
+    /// macOS has no "default terminal" setting. Terminals that offer to become the default register
+    /// as the handler for executables, so that handler is used. `ssh://` is not a good signal: it can
+    /// belong to an SSH client that cannot run a command. Unsupported apps fall back to Terminal.
+    public static func resolveTerminal(_ terminal: TerminalApp) -> TerminalApp {
+        guard terminal == .system else { return terminal }
+        guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: .unixExecutable),
+              let bundleID = Bundle(url: appURL)?.bundleIdentifier else { return .terminal }
+        return TerminalApp(bundleIdentifier: bundleID) ?? .terminal
+    }
+
     public static func openSSH(target: String, terminal: TerminalApp) throws {
         let command = try buildSSHCommand(target: target)
 
-        switch terminal {
+        switch resolveTerminal(terminal) {
+        case .otty:
+            try runAppleScript(ottyAppleScript(command: command))
         case .iTerm2:
             if isAppInstalled(bundleIdentifiers: ["com.googlecode.iterm2"]) {
                 try runAppleScript(iTerm2AppleScript(command: command))
@@ -108,7 +133,7 @@ public enum QuickActionRunner {
                 // Graceful fallback to Terminal.app if iTerm2 is not installed
                 try runAppleScript(terminalAppAppleScript(command: command))
             }
-        case .terminal:
+        case .terminal, .system:
             try runAppleScript(terminalAppAppleScript(command: command))
         case .ghostty:
             try launchProcess(

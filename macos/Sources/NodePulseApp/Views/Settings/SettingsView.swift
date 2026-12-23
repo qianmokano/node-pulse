@@ -149,7 +149,8 @@ struct SettingsView: View {
                     set: { val in appState.updateSettings { $0.terminalApp = val } }
                 )) {
                     ForEach(TerminalApp.allCases) { term in
-                        Text(term.rawValue).tag(term)
+                        Text(term == .system ? "\(term.title)（\(QuickActionRunner.resolveTerminal(.system).title)）" : term.title)
+                            .tag(term)
                     }
                 }
 

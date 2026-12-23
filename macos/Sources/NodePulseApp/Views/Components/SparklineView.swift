@@ -8,6 +8,15 @@ struct SparklineView: View {
     var tint: Color = .accentColor
     var height: CGFloat = 32
     var showLiveDot: Bool = true
+    /// Scales the axis to the recent peak instead of 0–100%.
+    var fitsToPeak: Bool = false
+
+    /// The floor keeps idle noise from looking like real load.
+    private var upperBound: Double {
+        guard fitsToPeak else { return 100 }
+        let peak = points.map { $0[keyPath: valueKeyPath] }.max() ?? 0
+        return min(100, max(20, peak * 1.2))
+    }
 
     var body: some View {
         if points.count < 2 {
@@ -58,7 +67,7 @@ struct SparklineView: View {
             }
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
-            .chartYScale(domain: 0...100)
+            .chartYScale(domain: 0...upperBound)
             .frame(height: height)
         }
     }

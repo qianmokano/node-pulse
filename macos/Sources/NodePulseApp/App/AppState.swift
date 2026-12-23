@@ -21,6 +21,7 @@ public final class AppState {
     public var selectedNodeID: UUID?
     public var isPopoverVisible: Bool = false
     public var toastMessage: String?
+    public private(set) var toastIsError = false
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore
@@ -180,12 +181,18 @@ public final class AppState {
 
     // MARK: - Quick Actions
 
+    /// The terminal SSH opens in, with "follow the system default" already resolved.
+    public var activeTerminal: TerminalApp {
+        QuickActionRunner.resolveTerminal(settings.terminalApp)
+    }
+
     public func openSSH(for node: NodeConfig) {
         do {
-            try QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: settings.terminalApp)
-            showToast("已在 \(settings.terminalApp.rawValue) 打开 SSH")
+            let terminal = activeTerminal
+            try QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: terminal)
+            showToast("已在 \(terminal.title) 打开 SSH")
         } catch {
-            showToast(error.localizedDescription)
+            showToast(error.localizedDescription, isError: true)
         }
     }
 
@@ -201,15 +208,16 @@ public final class AppState {
             QuickActionRunner.copyToClipboard(cmd)
             showToast("已复制 SSH 命令")
         } catch {
-            showToast(error.localizedDescription)
+            showToast(error.localizedDescription, isError: true)
         }
     }
 
-    public func showToast(_ message: String) {
+    public func showToast(_ message: String, isError: Bool = false) {
+        toastIsError = isError
         toastMessage = message
         toastTask?.cancel()
         toastTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2.2))
+            try? await Task.sleep(for: .seconds(isError ? 5 : 2.2))
             guard !Task.isCancelled else { return }
             self?.toastMessage = nil
         }
@@ -394,7 +402,7 @@ public final class AppState {
                 try SMAppService.mainApp.unregister()
             }
         } catch {
-            showToast("开机自启设置失败：\(error.localizedDescription)")
+            showToast("开机自启设置失败：\(error.localizedDescription)", isError: true)
         }
     }
 

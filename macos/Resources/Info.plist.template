@@ -27,7 +27,7 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>NodePulse uses Apple Events to open SSH sessions in iTerm2 or Terminal.</string>
+    <string>NodePulse uses Apple Events to open SSH sessions in your terminal app.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
         <key>NSAllowsArbitraryLoads</key>
