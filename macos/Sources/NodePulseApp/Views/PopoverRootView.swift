@@ -131,9 +131,9 @@ struct PopoverRootView: View {
     private var floatingHeaderBar: some View {
         HStack(spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: "server.rack")
-                    .font(.system(size: 13.5, weight: .semibold))
+                Image(nsImage: NodePulseMark.templateImage)
                     .foregroundStyle(.primary)
+                    .accessibilityHidden(true)
                 Text("NodePulse")
                     .font(.system(size: 14, weight: .semibold, design: .rounded))
             }

@@ -2,10 +2,11 @@ import AppKit
 import SwiftUI
 
 enum PulseMetrics {
+    /// Normal values stay neutral so that only a problem draws the eye.
     static func thresholdColor(for percent: Double) -> Color {
         if percent >= 88 { return .red }
         if percent >= 72 { return .orange }
-        return .green
+        return .primary.opacity(0.55)
     }
 
     static func temperatureColor(for tempC: Double) -> Color {

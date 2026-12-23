@@ -1,9 +1,9 @@
 import AppKit
 
-/// The NodePulse logo as a menu bar template image: a pulse running through a node.
+/// The NodePulse logo as a template image for the menu bar and panel title: a pulse running through a node.
 /// Same geometry as `Resources/AppIcon.icon/Assets/mark.svg`; keep the two in sync.
 enum NodePulseMark {
-    @MainActor static let menuBarImage: NSImage = {
+    @MainActor static let templateImage: NSImage = {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { rect in
             // Crop the 1024-point canvas to the mark, with a small margin.
             let cropOrigin: CGFloat = 152

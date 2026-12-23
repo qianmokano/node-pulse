@@ -68,7 +68,7 @@ struct NodeCardView: View {
                     .foregroundStyle(.orange)
             }
 
-            PulseTagPill(text: node.connection.badgeLabel, tint: .accentColor, prominent: true)
+            PulseTagPill(text: node.connection.badgeLabel, tint: .secondary)
 
             if let os = state.effectiveSummary?.os {
                 PulseTagPill(text: os == "macos" ? "macOS" : os.capitalized, tint: .secondary)
@@ -105,19 +105,19 @@ struct NodeCardView: View {
             VStack(spacing: 7) {
                 HStack(spacing: 10) {
                     MetricBarView(label: "CPU", percent: summary.cpuPercent)
-                    MetricBarView(label: "RAM", percent: summary.memoryPercent)
+                    MetricBarView(label: "内存", percent: summary.memoryPercent)
                 }
                 HStack(spacing: 10) {
                     if let gpu = summary.gpuPercent {
                         MetricBarView(label: "GPU", percent: gpu)
                     } else {
                         MetricBarView(
-                            label: "Load",
+                            label: "负载",
                             percent: min(summary.load1 * 20, 100),
                             detail: String(format: "%.2f", summary.load1)
                         )
                     }
-                    MetricBarView(label: "DSK", percent: summary.maxDiskPercent)
+                    MetricBarView(label: "磁盘", percent: summary.maxDiskPercent)
                 }
             }
 
@@ -150,14 +150,21 @@ struct NodeCardView: View {
             if summary.dockerTotal > 0 {
                 Label("\(summary.dockerRunning)/\(summary.dockerTotal)", systemImage: "shippingbox")
                     .foregroundStyle(summary.dockerUnhealthy > 0 ? .red : .secondary)
+                    .help(dockerHelp(summary))
             }
             Spacer()
             Text("↓\(MetricFormatting.rate(summary.rxBytesPerSec))  ↑\(MetricFormatting.rate(summary.txBytesPerSec))")
                 .monospacedDigit()
                 .contentTransition(.numericText())
         }
-        .font(.system(size: 10, weight: .medium))
+        .font(.system(size: 11, weight: .medium))
+        .lineLimit(1)
         .foregroundStyle(.secondary)
+    }
+
+    private func dockerHelp(_ summary: SummaryResponse) -> String {
+        let base = "Docker：\(summary.dockerTotal) 个容器，\(summary.dockerRunning) 个运行中"
+        return summary.dockerUnhealthy > 0 ? "\(base)，\(summary.dockerUnhealthy) 个异常" : base
     }
 
     private var statusPlaceholderRow: some View {

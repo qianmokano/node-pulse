@@ -12,7 +12,7 @@ struct MenuBarLabelView: View {
                     .imageScale(.medium)
                     .accessibilityLabel("NodePulse 严重告警")
             } else {
-                Image(nsImage: NodePulseMark.menuBarImage)
+                Image(nsImage: NodePulseMark.templateImage)
                     .accessibilityLabel("NodePulse")
             }
 
