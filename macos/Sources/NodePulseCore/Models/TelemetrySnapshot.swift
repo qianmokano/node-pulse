@@ -302,10 +302,10 @@ public struct ProcessMetrics: Codable, Sendable, Equatable, Identifiable {
 public enum MetricFormatting {
     public static func age(since date: Date, now: Date = Date()) -> String {
         let seconds = Int(now.timeIntervalSince(date))
-        if seconds < 60 { return "刚刚" }
-        if seconds < 3_600 { return "\(seconds / 60) 分钟前" }
-        if seconds < 86_400 { return "\(seconds / 3_600) 小时前" }
-        return "\(seconds / 86_400) 天前"
+        if seconds < 60 { return String(localized: "刚刚") }
+        if seconds < 3_600 { return String(localized: "\(seconds / 60) 分钟前") }
+        if seconds < 86_400 { return String(localized: "\(seconds / 3_600) 小时前") }
+        return String(localized: "\(seconds / 86_400) 天前")
     }
 
     public static func bytes(_ value: UInt64) -> String {

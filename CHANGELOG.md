@@ -2,6 +2,11 @@
 
 The agent and the app are versioned separately.
 
+## App (unreleased)
+
+- The app is now available in English and Traditional Chinese as well as Simplified Chinese. It follows
+  the system language unless you choose another one in Settings › General and Alerts.
+
 ## App 0.2.0
 
 - App updates are now handled by Sparkle. The app checks for updates in the background and can

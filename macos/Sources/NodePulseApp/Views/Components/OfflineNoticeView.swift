@@ -26,8 +26,8 @@ struct OfflineNoticeView: View {
     }
 
     private func headline(now: Date) -> String {
-        guard let lastUpdated else { return "离线" }
-        return "离线 · \(MetricFormatting.age(since: lastUpdated, now: now))更新"
+        guard let lastUpdated else { return String(localized: "离线") }
+        return String(localized: "离线 · \(MetricFormatting.age(since: lastUpdated, now: now))更新")
     }
 }
 

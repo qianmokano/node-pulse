@@ -1,13 +1,22 @@
 import NodePulseCore
 import SwiftUI
 
-enum DetailTab: String, CaseIterable, Identifiable {
-    case overview = "概览"
-    case gpuThermal = "GPU"
-    case docker = "Docker"
-    case processes = "进程"
+enum DetailTab: CaseIterable, Identifiable {
+    case overview
+    case gpuThermal
+    case docker
+    case processes
 
-    var id: String { rawValue }
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .overview: return String(localized: "概览")
+        case .gpuThermal: return "GPU"
+        case .docker: return "Docker"
+        case .processes: return String(localized: "进程")
+        }
+    }
 
     var symbolName: String {
         switch self {
@@ -258,6 +267,6 @@ struct NodeDetailView: View {
         if tab == .docker, let snapshot = state.snapshot, snapshot.docker.available, snapshot.dockerStale != true {
             return "Docker \(snapshot.docker.runningCount)"
         }
-        return tab.rawValue
+        return tab.title
     }
 }

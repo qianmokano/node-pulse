@@ -2,10 +2,17 @@ import NodePulseCore
 import SwiftUI
 
 struct DockerTabView: View {
-    enum FilterMode: String, CaseIterable, Identifiable {
-        case all = "全部"
-        case running = "运行中"
-        var id: String { rawValue }
+    enum FilterMode: CaseIterable, Identifiable {
+        case all
+        case running
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .all: return String(localized: "全部")
+            case .running: return String(localized: "运行中")
+            }
+        }
     }
 
     let docker: DockerMetrics
@@ -28,22 +35,22 @@ struct DockerTabView: View {
                 ContentUnavailableView {
                     Label(isStale ? "Docker 没有响应" : "未检测到 Docker Daemon", systemImage: "shippingbox")
                 } description: {
-                    Text(isStale ? "容器状态暂时未知" : docker.socket.map { "Socket: \($0)" } ?? "兼容 Linux Docker、Colima、OrbStack 与 Docker Desktop")
+                    Text(isStale ? String(localized: "容器状态暂时未知") : docker.socket.map { "Socket: \($0)" } ?? String(localized: "兼容 Linux Docker、Colima、OrbStack 与 Docker Desktop"))
                 }
                 .padding(.vertical, 24)
                 .pulseCardSurface(cornerMinimum: 14)
             } else {
                 HStack(spacing: 6) {
-                    PulseTagPill(text: "运行 \(docker.runningCount)", tint: .secondary)
-                    PulseTagPill(text: "停止 \(docker.stoppedCount)", tint: .secondary)
+                    PulseTagPill(text: String(localized: "运行 \(docker.runningCount)"), tint: .secondary)
+                    PulseTagPill(text: String(localized: "停止 \(docker.stoppedCount)"), tint: .secondary)
                     if docker.unhealthyCount > 0 {
-                        PulseTagPill(text: "异常 \(docker.unhealthyCount)", tint: .red)
+                        PulseTagPill(text: String(localized: "异常 \(docker.unhealthyCount)"), tint: .red)
                     }
                     Spacer()
                     GlassSegmentedControl(
                         options: FilterMode.allCases,
                         selection: $filterMode,
-                        label: \.rawValue,
+                        label: \.title,
                         compact: true
                     )
                 }
@@ -101,7 +108,7 @@ struct DockerTabView: View {
     private func containerHelp(_ container: DockerContainer) -> String {
         var lines = [container.name, container.image, container.statusText]
         if let used = container.memoryUsedBytes, let limit = container.memoryLimitBytes, limit > 0 {
-            lines.append("内存 \(MetricFormatting.bytes(used)) / \(MetricFormatting.bytes(limit))")
+            lines.append(String(localized: "内存 \(MetricFormatting.bytes(used)) / \(MetricFormatting.bytes(limit))"))
         }
         return lines.joined(separator: "\n")
     }

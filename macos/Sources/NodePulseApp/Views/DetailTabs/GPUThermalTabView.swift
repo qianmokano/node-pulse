@@ -14,13 +14,13 @@ struct GPUThermalTabView: View {
                         trailing: snapshot.gpu.vendor?.uppercased()
                     ) {
                         if let util = device.utilizationPercent {
-                            MetricBarView(label: "GPU 利用率", percent: util, detail: String(format: "%.1f%%", util))
+                            MetricBarView(label: String(localized: "GPU 利用率"), percent: util, detail: String(format: "%.1f%%", util))
                         }
 
                         if let used = device.memoryUsedBytes, let total = device.memoryTotalBytes, total > 0 {
                             let pct = (Double(used) / Double(total)) * 100.0
                             MetricBarView(
-                                label: "显存占用",
+                                label: String(localized: "显存占用"),
                                 percent: pct,
                                 detail: "\(MetricFormatting.bytes(used)) / \(MetricFormatting.bytes(total))"
                             )
@@ -56,10 +56,10 @@ struct GPUThermalTabView: View {
             }
 
             if hasPowerMetrics {
-                PulseSectionCard(title: "实时功耗") {
+                PulseSectionCard(title: String(localized: "实时功耗")) {
                     HStack(spacing: 8) {
                         if let system = snapshot.thermal.systemPowerWatts {
-                            powerTile("整机", system)
+                            powerTile(String(localized: "整机"), system)
                         }
                         if let soc = snapshot.thermal.socPowerWatts {
                             powerTile("SoC", soc)
@@ -78,7 +78,7 @@ struct GPUThermalTabView: View {
             }
 
             PulseSectionCard(
-                title: "温度传感器",
+                title: String(localized: "温度传感器"),
                 trailing: snapshot.thermal.cpuTempC.map { String(format: "CPU %.1f°C", $0) }
             ) {
                 if snapshot.thermal.sensors.isEmpty {

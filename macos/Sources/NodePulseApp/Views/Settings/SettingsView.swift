@@ -36,9 +36,9 @@ struct SettingsView: View {
             AgentInstallSheet()
         }
         .nodeDeletionAlert(node: $deletingNode) { appState.deleteNode(id: $0.id) }
-        .onAppear { appState.syncLaunchAtLogin() }
+        .onAppear { syncWithSystemSettings() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            appState.syncLaunchAtLogin()
+            syncWithSystemSettings()
         }
     }
 
@@ -156,6 +156,9 @@ struct SettingsView: View {
             if let error = appState.saveError {
                 SettingsErrorLabel(message: error)
             }
+            if appState.language.isAvailable {
+                languageSection
+            }
             Section("状态栏与终端") {
                 Picker("状态栏展示模式", selection: Binding(
                     get: { appState.settings.menuBarDisplayMode },
@@ -171,7 +174,7 @@ struct SettingsView: View {
                     set: { val in appState.updateSettings { $0.terminalApp = val } }
                 )) {
                     ForEach(TerminalApp.allCases) { term in
-                        Text(term == .system ? "\(term.title)（\(QuickActionRunner.resolveTerminal(.system).title)）" : term.title)
+                        Text(term == .system ? String(localized: "\(term.title)（\(QuickActionRunner.resolveTerminal(.system).title)）") : term.title)
                             .tag(term)
                     }
                 }
@@ -232,6 +235,31 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .all)
+    }
+
+    private func syncWithSystemSettings() {
+        appState.syncLaunchAtLogin()
+        appState.language.sync()
+    }
+
+    private var languageSection: some View {
+        Section("语言") {
+            Picker("显示语言", selection: Binding(
+                get: { appState.language.selected },
+                set: { appState.language.select($0) }
+            )) {
+                Text("跟随系统默认").tag(String?.none)
+                Divider()
+                ForEach(LanguageController.supported, id: \.self) { language in
+                    Text(verbatim: LanguageController.name(of: language)).tag(String?.some(language))
+                }
+            }
+            if appState.language.needsRestart {
+                LabeledContent("重新启动 NodePulse 后生效") {
+                    Button("立即重新启动") { appState.language.restart() }
+                }
+            }
+        }
     }
 
     private var aboutTab: some View {

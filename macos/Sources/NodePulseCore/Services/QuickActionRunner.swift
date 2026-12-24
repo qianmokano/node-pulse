@@ -9,9 +9,9 @@ public enum QuickActionError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidSSHTarget(let target):
-            return "SSH 目标格式不合法：\(target)"
+            return String(localized: "SSH 目标格式不合法：\(target)")
         case .terminalLaunchFailed(let msg):
-            return "启动终端失败：\(msg)"
+            return String(localized: "启动终端失败：\(msg)")
         }
     }
 }

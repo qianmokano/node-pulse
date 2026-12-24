@@ -39,6 +39,10 @@ if ! otool -l "${MACOS_BIN_DIR}/NodePulse" | grep -q '@executable_path/\.\./Fram
 fi
 cp "${MACOS_DIR}/Resources/Info.plist.template" "${CONTENTS_DIR}/Info.plist"
 cp "${MACOS_DIR}/Resources/Compiled/Assets.car" "${MACOS_DIR}/Resources/Compiled/AppIcon.icns" "${RESOURCES_DIR}/"
+# The app and NodePulseCore both look up strings in the main bundle.
+for catalog in Localizable InfoPlist; do
+  xcrun xcstringstool compile "${MACOS_DIR}/Resources/${catalog}.xcstrings" --output-directory "${RESOURCES_DIR}"
+done
 # ditto keeps Sparkle.framework's version symlinks and executable permissions intact.
 ditto "${SPARKLE_FRAMEWORK}" "${FRAMEWORKS_DIR}/Sparkle.framework"
 

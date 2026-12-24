@@ -2,11 +2,19 @@ import NodePulseCore
 import SwiftUI
 
 struct NodeEditorSheet: View {
-    enum ModeKind: String, CaseIterable, Identifiable {
-        case tailscale = "Tailscale"
-        case direct = "直连 HTTP/S"
-        case sshTunnel = "SSH 隧道"
-        var id: String { rawValue }
+    enum ModeKind: CaseIterable, Identifiable {
+        case tailscale
+        case direct
+        case sshTunnel
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .tailscale: return "Tailscale"
+            case .direct: return String(localized: "直连 HTTP/S")
+            case .sshTunnel: return String(localized: "SSH 隧道")
+            }
+        }
     }
 
     /// The inputs a connection test result depends on.
@@ -33,6 +41,7 @@ struct NodeEditorSheet: View {
     @State private var storedToken: String = ""
     @State private var isPinned: Bool = false
     @State private var testStatus: String?
+    @State private var isTestSuccessful = false
     @State private var isTesting = false
     @State private var testStatusHeight: CGFloat = 0
 
@@ -43,7 +52,7 @@ struct NodeEditorSheet: View {
                 GlassSegmentedControl(
                     options: ModeKind.allCases,
                     selection: $modeKind,
-                    label: \.rawValue
+                    label: \.title
                 )
             }
 
@@ -78,7 +87,7 @@ struct NodeEditorSheet: View {
 
             Section("快捷操作") {
                 TextField("一键 SSH 目标", text: $sshTarget, prompt: Text("留空自动复用主机地址，支持别名如 mini"))
-                TextField("自定义快捷链接", text: $customURL, prompt: Text(verbatim: "可选，例如 https://panel.example.com"))
+                TextField("自定义快捷链接", text: $customURL, prompt: Text(verbatim: String(localized: "可选，例如 https://panel.example.com")))
                 Toggle("在状态栏摘要模式中置顶此主机", isOn: $isPinned)
             }
         }
@@ -88,8 +97,8 @@ struct NodeEditorSheet: View {
             VStack(spacing: 8) {
                 if let testStatus {
                     HStack(spacing: 6) {
-                        Image(systemName: testStatus.hasPrefix("连接成功") ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(testStatus.hasPrefix("连接成功") ? .green : .red)
+                        Image(systemName: isTestSuccessful ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(isTestSuccessful ? .green : .red)
                         // Grows with the message, then scrolls: ssh errors can span many lines.
                         ScrollView {
                             Text(testStatus)
@@ -107,7 +116,7 @@ struct NodeEditorSheet: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .glassEffect(
-                        .regular.tint((testStatus.hasPrefix("连接成功") ? Color.green : Color.red).opacity(0.16)),
+                        .regular.tint((isTestSuccessful ? Color.green : Color.red).opacity(0.16)),
                         in: ConcentricRectangle(corners: .concentric(minimum: .fixed(12)), isUniform: true)
                     )
                 }
@@ -158,7 +167,7 @@ struct NodeEditorSheet: View {
     @ViewBuilder
     private func portErrorLabel(_ text: String) -> some View {
         if NodeConfig.parsePort(text) == nil {
-            SettingsErrorLabel(message: "端口必须是 1 到 65535 之间的数字")
+            SettingsErrorLabel(message: String(localized: "端口必须是 1 到 65535 之间的数字"))
         }
     }
 
@@ -171,7 +180,7 @@ struct NodeEditorSheet: View {
     private func addressErrorLabel(_ text: String) -> some View {
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
            let connection = buildNodeConfig()?.connection, !connection.hasValidAddress {
-            SettingsErrorLabel(message: "地址格式无效")
+            SettingsErrorLabel(message: String(localized: "地址格式无效"))
         }
     }
 
@@ -247,9 +256,11 @@ struct NodeEditorSheet: View {
             guard input == testInput else { return }
             switch result {
             case .success(let msg):
+                isTestSuccessful = true
                 testStatus = msg
             case .failure(let err):
-                testStatus = "连接失败：\(err.localizedDescription)"
+                isTestSuccessful = false
+                testStatus = String(localized: "连接失败：\(err.localizedDescription)")
             }
         }
     }
@@ -261,7 +272,8 @@ struct NodeEditorSheet: View {
             try appState.upsertNode(node, token: cleanToken == storedToken ? nil : cleanToken)
             dismiss()
         } catch {
-            testStatus = "保存失败：\(error.localizedDescription)"
+            isTestSuccessful = false
+            testStatus = String(localized: "保存失败：\(error.localizedDescription)")
         }
     }
 }

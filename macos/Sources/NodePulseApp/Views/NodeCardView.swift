@@ -108,23 +108,23 @@ struct NodeCardView: View {
             VStack(spacing: 7) {
                 HStack(spacing: 10) {
                     MetricBarView(label: "CPU", percent: summary.cpuPercent, alertAt: thresholds.cpu)
-                    MetricBarView(label: "内存", percent: summary.memoryPercent)
+                    MetricBarView(label: String(localized: "内存"), percent: summary.memoryPercent)
                 }
                 HStack(spacing: 10) {
                     if let gpu = summary.gpuPercent {
                         MetricBarView(label: "GPU", percent: gpu)
                     } else {
                         MetricBarView(
-                            label: "负载",
+                            label: String(localized: "负载"),
                             percent: state.loadPercent,
                             detail: String(format: "%.2f", summary.load1)
                         )
                     }
                     if summary.disksStale == true {
-                        MetricBarView(label: "磁盘", percent: nil, detail: "无响应")
+                        MetricBarView(label: String(localized: "磁盘"), percent: nil, detail: String(localized: "无响应"))
                             .help("Agent 暂时无法读取磁盘，用量未知")
                     } else {
-                        MetricBarView(label: "磁盘", percent: summary.maxDiskPercent, alertAt: thresholds.disk)
+                        MetricBarView(label: String(localized: "磁盘"), percent: summary.maxDiskPercent, alertAt: thresholds.disk)
                     }
                 }
             }
@@ -187,8 +187,8 @@ struct NodeCardView: View {
     }
 
     private func dockerHelp(_ summary: SummaryResponse) -> String {
-        let base = "Docker：\(summary.dockerTotal) 个容器，\(summary.dockerRunning) 个运行中"
-        return summary.dockerUnhealthy > 0 ? "\(base)，\(summary.dockerUnhealthy) 个异常" : base
+        let base = String(localized: "Docker：\(summary.dockerTotal) 个容器，\(summary.dockerRunning) 个运行中")
+        return summary.dockerUnhealthy > 0 ? String(localized: "\(base)，\(summary.dockerUnhealthy) 个异常") : base
     }
 
     private var statusPlaceholderRow: some View {

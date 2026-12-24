@@ -52,11 +52,11 @@ struct TailscaleImportSheet: View {
                                         Text(peer.hostName)
                                             .font(.pulse(.title, weight: .semibold, design: .rounded))
                                         if peer.isSelf {
-                                            PulseTagPill(text: "本机", tint: .accentColor)
+                                            PulseTagPill(text: String(localized: "本机"), tint: .accentColor)
                                         }
                                         PulseTagPill(text: peer.os, tint: .secondary)
                                         if isAdded {
-                                            PulseTagPill(text: "已添加", tint: .green)
+                                            PulseTagPill(text: String(localized: "已添加"), tint: .green)
                                         }
                                     }
                                     Text(peer.preferredAddress)
@@ -125,7 +125,7 @@ struct TailscaleImportSheet: View {
                 }
 
                 if NodeConfig.parsePort(portText) == nil {
-                    SettingsErrorLabel(message: "端口必须是 1 到 65535 之间的数字")
+                    SettingsErrorLabel(message: String(localized: "端口必须是 1 到 65535 之间的数字"))
                 }
 
                 if let importError {
@@ -192,11 +192,11 @@ struct TailscaleImportSheet: View {
                 // Trying again after an error must not import this one twice.
                 selectedIDs.remove(peer.id)
             } catch {
-                importError = "导入 \(peer.hostName) 失败：\(error.localizedDescription)"
+                importError = String(localized: "导入 \(peer.hostName) 失败：\(error.localizedDescription)")
                 return
             }
         }
-        appState.showToast("已导入 \(count) 个 Tailscale 节点")
+        appState.showToast(String(localized: "已导入 \(count) 个 Tailscale 节点"))
         dismiss()
     }
 }

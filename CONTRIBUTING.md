@@ -29,6 +29,19 @@ together:
 - `agent/src/model.rs`
 - `macos/Sources/NodePulseCore/Models/TelemetrySnapshot.swift`
 
+## Changing app text
+
+The app is available in Simplified Chinese, Traditional Chinese and English. The Simplified Chinese text
+in the source code is the key; the translations are in `macos/Resources/Localizable.xcstrings`, which you
+can edit in Xcode.
+
+- SwiftUI localizes literals passed to views such as `Text("…")`. Anywhere a `String` is expected, write
+  `String(localized: "…")`.
+- Add every new text to the catalog in all three languages. `swift test` fails if one is missing.
+- `swift run` always shows Simplified Chinese. To see a translation, run `./scripts/package-app.sh`, open
+  `dist/NodePulse.app` and choose the language in Settings.
+- To add a language, also add it to `LanguageController.supported` and to `LocalizationTests`.
+
 ## Changing the app icon
 
 Edit `macos/Resources/AppIcon.icon` in Icon Composer, run `macos/scripts/build-icon.sh`, and commit the

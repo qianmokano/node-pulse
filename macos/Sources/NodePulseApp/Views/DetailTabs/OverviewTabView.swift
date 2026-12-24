@@ -20,18 +20,18 @@ struct OverviewTabView: View {
                 MetricRingGauge(
                     title: "CPU",
                     percent: snapshot.cpu.usagePercent,
-                    subtitle: "\(snapshot.host.cpuCoresLogical) 核",
+                    subtitle: String(localized: "\(snapshot.host.cpuCoresLogical) 核"),
                     alertAt: thresholds.cpu
                 )
                 MetricRingGauge(
-                    title: "内存",
+                    title: String(localized: "内存"),
                     percent: snapshot.memory.usedPercent,
                     subtitle: MetricFormatting.bytes(snapshot.memory.usedBytes)
                 )
                 MetricRingGauge(
-                    title: "磁盘",
+                    title: String(localized: "磁盘"),
                     percent: areDisksStale ? nil : snapshot.maxDiskPercent,
-                    subtitle: areDisksStale ? "无响应" : (fullestDisk?.mountPoint ?? "—"),
+                    subtitle: areDisksStale ? String(localized: "无响应") : (fullestDisk?.mountPoint ?? "—"),
                     alertAt: thresholds.disk
                 )
                 if let gpuPct = snapshot.primaryGpuPercent {
@@ -44,7 +44,7 @@ struct OverviewTabView: View {
             }
 
             PulseSectionCard(
-                title: "CPU 负载趋势",
+                title: String(localized: "CPU 负载趋势"),
                 trailing: String(format: "%.1f%% · Load %.2f / %.2f / %.2f", snapshot.cpu.usagePercent, snapshot.cpu.load1, snapshot.cpu.load5, snapshot.cpu.load15)
             ) {
                 SparklineView(points: history, valueKeyPath: \.cpuPercent, tint: PulseMetrics.thresholdColor(for: snapshot.cpu.usagePercent, alertAt: thresholds.cpu), height: 50)
@@ -60,11 +60,11 @@ struct OverviewTabView: View {
             }
 
             PulseSectionCard(
-                title: "内存构成",
+                title: String(localized: "内存构成"),
                 trailing: "\(MetricFormatting.bytes(snapshot.memory.usedBytes)) / \(MetricFormatting.bytes(snapshot.memory.totalBytes))"
             ) {
                 MetricBarView(
-                    label: "压力：\(snapshot.memory.pressure)",
+                    label: String(localized: "压力：\(snapshot.memory.pressure)"),
                     percent: snapshot.memory.usedPercent,
                     detail: String(format: "%.1f%%", snapshot.memory.usedPercent)
                 )
@@ -81,26 +81,26 @@ struct OverviewTabView: View {
             }
 
             PulseSectionCard(
-                title: "网络吞吐",
+                title: String(localized: "网络吞吐"),
                 trailing: snapshot.network.primaryInterface.isEmpty ? "All" : snapshot.network.primaryInterface
             ) {
                 HStack(spacing: 14) {
                     networkTile(
                         icon: "arrow.down.circle.fill",
-                        label: "下行",
+                        label: String(localized: "下行"),
                         rate: MetricFormatting.rate(snapshot.network.rxBytesPerSec),
                         total: MetricFormatting.bytes(snapshot.network.rxTotalBytes)
                     )
                     networkTile(
                         icon: "arrow.up.circle.fill",
-                        label: "上行",
+                        label: String(localized: "上行"),
                         rate: MetricFormatting.rate(snapshot.network.txBytesPerSec),
                         total: MetricFormatting.bytes(snapshot.network.txTotalBytes)
                     )
                 }
             }
 
-            PulseSectionCard(title: "磁盘挂载", trailing: "\(snapshot.disks.count) 卷") {
+            PulseSectionCard(title: String(localized: "磁盘挂载"), trailing: String(localized: "\(snapshot.disks.count) 卷")) {
                 if areDisksStale {
                     Text(snapshot.disks.isEmpty ? "磁盘没有响应，暂时无法读取" : "磁盘没有响应，以下是最后一次读数")
                         .font(.pulse(.caption))
@@ -125,12 +125,12 @@ struct OverviewTabView: View {
                 }
             }
 
-            PulseSectionCard(title: "主机信息", trailing: "Agent v\(snapshot.host.agentVersion)") {
+            PulseSectionCard(title: String(localized: "主机信息"), trailing: "Agent v\(snapshot.host.agentVersion)") {
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 5) {
-                    infoRow("主机名", snapshot.host.hostname)
-                    infoRow("系统", "\(snapshot.host.platform) (\(snapshot.host.arch))")
-                    infoRow("内核", snapshot.host.kernel)
-                    infoRow("持续运行", MetricFormatting.uptime(snapshot.host.uptimeSeconds))
+                    infoRow(String(localized: "主机名"), snapshot.host.hostname)
+                    infoRow(String(localized: "系统"), "\(snapshot.host.platform) (\(snapshot.host.arch))")
+                    infoRow(String(localized: "内核"), snapshot.host.kernel)
+                    infoRow(String(localized: "持续运行"), MetricFormatting.uptime(snapshot.host.uptimeSeconds))
                 }
             }
         }
