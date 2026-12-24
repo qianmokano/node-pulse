@@ -40,9 +40,7 @@ fi
 cp "${MACOS_DIR}/Resources/Info.plist.template" "${CONTENTS_DIR}/Info.plist"
 cp "${MACOS_DIR}/Resources/Compiled/Assets.car" "${MACOS_DIR}/Resources/Compiled/AppIcon.icns" "${RESOURCES_DIR}/"
 # The app and NodePulseCore both look up strings in the main bundle.
-for catalog in Localizable InfoPlist; do
-  xcrun xcstringstool compile "${MACOS_DIR}/Resources/${catalog}.xcstrings" --output-directory "${RESOURCES_DIR}"
-done
+xcrun xcstringstool compile "${MACOS_DIR}/Resources/Localizable.xcstrings" --output-directory "${RESOURCES_DIR}"
 # ditto keeps Sparkle.framework's version symlinks and executable permissions intact.
 ditto "${SPARKLE_FRAMEWORK}" "${FRAMEWORKS_DIR}/Sparkle.framework"
 
@@ -68,7 +66,6 @@ sign_code "${SPARKLE_DEST}"
 # Without it the app gets an ad hoc signature, which is enough for local use.
 if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
   codesign --force --options runtime --timestamp \
-    --entitlements "${MACOS_DIR}/Resources/NodePulse.entitlements" \
     --sign "${CODESIGN_IDENTITY}" "${APP_BUNDLE}"
 else
   codesign --force --sign - "${APP_BUNDLE}"

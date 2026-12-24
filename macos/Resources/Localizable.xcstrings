@@ -155,28 +155,6 @@
         }
       }
     },
-    "%@（%@）" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ (%@)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@（%@）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@（%@）"
-          }
-        }
-      }
-    },
     "%@，%lld 个异常" : {
       "localizations" : {
         "en" : {
@@ -697,50 +675,6 @@
         }
       }
     },
-    "SSH 命令已复制，请在 %@ 中粘贴" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH command copied. Paste it in %@."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 命令已复制，请在 %@ 中粘贴"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 指令已拷貝，請在 %@ 中貼上"
-          }
-        }
-      }
-    },
-    "SSH 目标格式不合法：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invalid SSH target: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 目标格式不合法：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH 目標格式不合法：%@"
-          }
-        }
-      }
-    },
     "SSH 连接较慢，仍在尝试" : {
       "localizations" : {
         "en" : {
@@ -957,50 +891,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ssh 已結束"
-          }
-        }
-      }
-    },
-    "一键 SSH 目标" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "One-click SSH target"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一键 SSH 目标"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一鍵 SSH 目標"
-          }
-        }
-      }
-    },
-    "一键 SSH 默认终端" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Terminal for one-click SSH"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一键 SSH 默认终端"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一鍵 SSH 預設終端機"
           }
         }
       }
@@ -1753,28 +1643,6 @@
         }
       }
     },
-    "启动终端失败：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could not open the terminal: %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "启动终端失败：%@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "啟動終端機失敗：%@"
-          }
-        }
-      }
-    },
     "启用离线与高负载系统通知" : {
       "localizations" : {
         "en" : {
@@ -1793,28 +1661,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟用離線與高負載系統通知"
-          }
-        }
-      }
-    },
-    "在 %@ 中打开 SSH" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open SSH in %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 %@ 中打开 SSH"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在 %@ 中開啟 SSH"
           }
         }
       }
@@ -1969,28 +1815,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拷貝安裝指令"
-          }
-        }
-      }
-    },
-    "复制完整 SSH 命令" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copy the full SSH command"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "复制完整 SSH 命令"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "拷貝完整 SSH 指令"
           }
         }
       }
@@ -2235,50 +2059,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已重新整理 %lld 個節點"
-          }
-        }
-      }
-    },
-    "已在 %@ 打开 SSH" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opened SSH in %@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在 %@ 打开 SSH"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已在 %@ 開啟 SSH"
-          }
-        }
-      }
-    },
-    "已复制 SSH 命令" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SSH command copied"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已复制 SSH 命令"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已拷貝 SSH 指令"
           }
         }
       }
@@ -3395,28 +3175,6 @@
         }
       }
     },
-    "正在等待 %@ 响应，请检查是否有授权提示" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting for %@. Check for a permission prompt."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待 %@ 响应，请检查是否有授权提示"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待 %@ 回應，請檢查是否有授權提示"
-          }
-        }
-      }
-    },
     "正在获取最新数据…" : {
       "localizations" : {
         "en" : {
@@ -3571,24 +3329,24 @@
         }
       }
     },
-    "状态栏与终端" : {
+    "状态栏与启动" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Menu Bar and Terminal"
+            "value" : "Menu Bar and Startup"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "状态栏与终端"
+            "value" : "状态栏与启动"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選單列與終端機"
+            "value" : "選單列與啟動"
           }
         }
       }
@@ -3699,28 +3457,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "由 Sparkle 提供"
-          }
-        }
-      }
-    },
-    "留空自动复用主机地址，支持别名如 mini" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Defaults to the host address"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空自动复用主机地址，支持别名如 mini"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "留空自動沿用主機位址，支援別名如 mini"
           }
         }
       }

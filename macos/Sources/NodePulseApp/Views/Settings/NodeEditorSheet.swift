@@ -35,7 +35,6 @@ struct NodeEditorSheet: View {
     @State private var allowInsecureTLS: Bool = false
     @State private var sshTunnelHost: String = ""
     @State private var sshRemotePort: String = "9199"
-    @State private var sshTarget: String = ""
     @State private var customURL: String = ""
     @State private var token: String = ""
     @State private var storedToken: String = ""
@@ -86,7 +85,6 @@ struct NodeEditorSheet: View {
             }
 
             Section("快捷操作") {
-                TextField("一键 SSH 目标", text: $sshTarget, prompt: Text("留空自动复用主机地址，支持别名如 mini"))
                 TextField("自定义快捷链接", text: $customURL, prompt: Text(verbatim: String(localized: "可选，例如 https://panel.example.com")))
                 Toggle("在状态栏摘要模式中置顶此主机", isOn: $isPinned)
             }
@@ -187,7 +185,6 @@ struct NodeEditorSheet: View {
     private func populateInitialValues() {
         guard let node = existingNode else { return }
         name = node.name
-        sshTarget = node.sshTarget
         customURL = node.customURL ?? ""
         isPinned = node.isPinnedInMenuBar
         token = appState.token(for: node.id)
@@ -237,7 +234,6 @@ struct NodeEditorSheet: View {
             id: existingNode?.id ?? UUID(),
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             connection: connection,
-            sshTarget: sshTarget.trimmingCharacters(in: .whitespacesAndNewlines),
             customURL: cleanCustom.isEmpty ? nil : cleanCustom,
             isPinnedInMenuBar: isPinned,
             isEnabled: true

@@ -29,8 +29,6 @@
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>NodePulse uses Apple Events to open SSH sessions in your terminal app.</string>
     <key>SUFeedURL</key>
     <string>https://github.com/qianmokano/node-pulse/releases/latest/download/appcast.xml</string>
     <key>SUPublicEDKey</key>

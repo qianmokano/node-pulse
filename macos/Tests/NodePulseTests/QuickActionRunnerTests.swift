@@ -2,10 +2,10 @@ import Foundation
 import NodePulseCore
 import Testing
 
-@Suite("Quick Actions & iTerm2 SSH Safety")
+@Suite("Quick Actions & SSH Target Safety")
 struct QuickActionRunnerTests {
     @Test("Validates safe SSH targets and rejects shell injection")
-    func validatesSSHTargets() throws {
+    func validatesSSHTargets() {
         #expect(QuickActionRunner.isSafeSSHTarget("mini") == true)
         #expect(QuickActionRunner.isSafeSSHTarget("admin@203.0.113.10 -p 2222") == true)
         #expect(QuickActionRunner.isSafeSSHTarget("-p 2222 root@100.64.0.13") == true)
@@ -15,44 +15,12 @@ struct QuickActionRunnerTests {
         #expect(QuickActionRunner.isSafeSSHTarget("$(whoami)@host") == false)
         #expect(QuickActionRunner.isSafeSSHTarget("-o ProxyCommand=evil host") == false)
         #expect(QuickActionRunner.isSafeSSHTarget("host -p 99999") == false)
-
-        let cmd = try QuickActionRunner.buildSSHCommand(target: "admin@203.0.113.10 -p 2222")
-        #expect(cmd == "ssh 'admin@203.0.113.10' '-p' '2222'")
+        #expect(QuickActionRunner.parseSSHArguments(" admin@203.0.113.10 -p 2222 ") == ["admin@203.0.113.10", "-p", "2222"])
     }
 
-    @Test("Generates iTerm2 AppleScript with properly escaped SSH command")
-    func generatesITerm2Script() {
-        let script = QuickActionRunner.iTerm2AppleScript(command: "ssh 'mini'")
-        #expect(script.contains("tell application id \"com.googlecode.iterm2\""))
-        #expect(script.contains("create tab with default profile command \"ssh 'mini'\""))
-        #expect(script.contains("create window with default profile command \"ssh 'mini'\""))
-    }
-
-    @Test("Maps the system's default app to a supported terminal")
-    func mapsBundleIdentifiers() {
-        #expect(TerminalApp(bundleIdentifier: "com.googlecode.iterm2") == .iTerm2)
-        #expect(TerminalApp(bundleIdentifier: "io.appmakes.otty") == .otty)
-        #expect(TerminalApp(bundleIdentifier: "com.apple.terminal") == .terminal)
-        #expect(TerminalApp(bundleIdentifier: "com.termius.mac") == nil)
-        #expect(QuickActionRunner.resolveTerminal(.system) != .system)
-        #expect(QuickActionRunner.systemTerminal(bundleIdentifier: "com.googlecode.iterm2") == .iTerm2)
-        #expect(QuickActionRunner.systemTerminal(bundleIdentifier: "com.termius.mac") == .terminal)
-        // Warp cannot be told to run a command, so following the system must not pick it.
-        #expect(QuickActionRunner.systemTerminal(bundleIdentifier: "dev.warp.Warp-Stable") == .terminal)
-    }
-
-    @Test("Falls back to Terminal when the chosen terminal is not installed")
-    func fallsBackWhenNotInstalled() {
-        for terminal in TerminalApp.allCases where terminal != .system {
-            #expect(QuickActionRunner.resolveTerminal(terminal, isInstalled: { _ in true }) == terminal)
-            #expect(QuickActionRunner.resolveTerminal(terminal, isInstalled: { _ in false }) == .terminal)
-        }
-    }
-
-    @Test("Default settings follow the system terminal and minimal menu bar")
+    @Test("Default settings use the minimal menu bar")
     func defaultsMatchPreferences() {
         let settings = AppSettings()
-        #expect(settings.terminalApp == .system)
         #expect(settings.menuBarDisplayMode == .minimal)
     }
 

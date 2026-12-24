@@ -39,14 +39,31 @@ struct ConfigStoreTests {
     func tolerantSettings() throws {
         let directory = try makeDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        try Data(#"{"terminalApp":"FutureTerm","cpuAlertThreshold":70,"alertsEnabled":false}"#.utf8)
+        try Data(#"{"terminalApp":"Otty","menuBarDisplayMode":"future","cpuAlertThreshold":70,"alertsEnabled":false}"#.utf8)
             .write(to: directory.appendingPathComponent("settings.json"))
         let store = ConfigStore(baseDirectory: directory)
         let expected = AppSettings(alertsEnabled: false, cpuAlertThreshold: 70)
         #expect(store.loadSettings() == expected)
 
-        let changed = AppSettings(terminalApp: .otty, activeStreamSeconds: 7, launchAtLogin: true)
+        let changed = AppSettings(menuBarDisplayMode: .pinnedSummary, activeStreamSeconds: 7, launchAtLogin: true)
         try store.saveSettings(changed)
         #expect(store.loadSettings() == changed)
+    }
+
+    @Test("Nodes saved with the removed SSH target still load")
+    func nodesWithRemovedSSHTarget() throws {
+        let directory = try makeDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ConfigStore(baseDirectory: directory)
+        let node = NodeConfig(name: "n", connection: .tailscale(host: "192.0.2.10", port: 9199))
+        try store.saveNodes([node])
+        let file = directory.appendingPathComponent("nodes.json")
+        var saved = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        saved[0]["sshTarget"] = "admin@192.0.2.10"
+        try JSONSerialization.data(withJSONObject: saved).write(to: file)
+
+        let (nodes, invalidFile) = store.loadNodesKeepingInvalidFile()
+        #expect(nodes == [node])
+        #expect(invalidFile == nil)
     }
 }

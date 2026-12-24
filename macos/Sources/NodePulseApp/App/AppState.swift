@@ -23,9 +23,6 @@ public final class AppState {
     public private(set) var toastIsError = false
     public private(set) var isRefreshing = false
     public private(set) var refreshingNodeIDs: Set<UUID> = []
-    /// The terminal SSH opens in, with "follow the system default" already resolved. Stored because
-    /// every card shows it and the lookup is too slow to repeat on each redraw.
-    public private(set) var activeTerminal: TerminalApp = .terminal
     /// Where the node list was moved at launch if it could not be read.
     public private(set) var invalidNodesFile: URL?
     /// Set while the last change could not be written to disk.
@@ -49,7 +46,6 @@ public final class AppState {
     /// Streams that have delivered data on their current connection. A successful refresh reconnects
     /// all others, which are waiting to retry or stuck connecting.
     private var liveStreamIDs: Set<UUID> = []
-    private var openingSSHNodeIDs: Set<UUID> = []
     private var isSleeping = false
     private var toastTask: Task<Void, Never>?
     private var workspaceObservers: [NSObjectProtocol] = []
@@ -66,7 +62,6 @@ public final class AppState {
         self.loginItem = loginItem
         (self.nodes, self.invalidNodesFile) = configStore.loadNodesKeepingInvalidFile()
         self.settings = configStore.loadSettings()
-        updateActiveTerminal()
 
         for node in nodes {
             runtimeStates[node.id] = NodeRuntimeState()
@@ -115,7 +110,6 @@ public final class AppState {
     public func setPopoverVisible(_ visible: Bool) {
         guard isPopoverVisible != visible else { return }
         isPopoverVisible = visible
-        if visible { updateActiveTerminal() }
         restartAllMonitors()
     }
 
@@ -269,7 +263,6 @@ public final class AppState {
         let previous = settings
         transform(&settings)
         saveSettings()
-        updateActiveTerminal()
         // Other settings are read when they are used, so they need not interrupt live connections.
         if settings.activeStreamSeconds != previous.activeStreamSeconds
             || settings.backgroundPollSeconds != previous.backgroundPollSeconds
@@ -351,46 +344,10 @@ public final class AppState {
 
     // MARK: - Quick Actions
 
-    private func updateActiveTerminal() {
-        let resolved = QuickActionRunner.resolveTerminal(settings.terminalApp)
-        if activeTerminal != resolved { activeTerminal = resolved }
-    }
-
-    public func openSSH(for node: NodeConfig) {
-        // Repeated clicks while macOS asks for permission must not open several windows afterwards.
-        guard openingSSHNodeIDs.insert(node.id).inserted else {
-            showToast(String(localized: "正在等待 \(activeTerminal.title) 响应，请检查是否有授权提示"))
-            return
-        }
-        updateActiveTerminal()
-        let terminal = activeTerminal
-        Task {
-            defer { openingSSHNodeIDs.remove(node.id) }
-            do {
-                try await QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: terminal)
-                showToast(terminal.canRunCommands
-                    ? String(localized: "已在 \(terminal.title) 打开 SSH")
-                    : String(localized: "SSH 命令已复制，请在 \(terminal.title) 中粘贴"))
-            } catch {
-                showToast(error.localizedDescription, isError: true)
-            }
-        }
-    }
-
     public func copyAddress(for node: NodeConfig) {
         let addr = node.connection.copyableAddress
         QuickActionRunner.copyToClipboard(addr)
         showToast(String(localized: "已复制：\(addr)"))
-    }
-
-    public func copySSHCommand(for node: NodeConfig) {
-        do {
-            let cmd = try QuickActionRunner.buildSSHCommand(target: node.effectiveSSHTarget)
-            QuickActionRunner.copyToClipboard(cmd)
-            showToast(String(localized: "已复制 SSH 命令"))
-        } catch {
-            showToast(error.localizedDescription, isError: true)
-        }
     }
 
     public func showToast(_ message: String, isError: Bool = false) {

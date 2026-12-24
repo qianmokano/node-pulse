@@ -159,23 +159,13 @@ struct SettingsView: View {
             if appState.language.isAvailable {
                 languageSection
             }
-            Section("状态栏与终端") {
+            Section("状态栏与启动") {
                 Picker("状态栏展示模式", selection: Binding(
                     get: { appState.settings.menuBarDisplayMode },
                     set: { val in appState.updateSettings { $0.menuBarDisplayMode = val } }
                 )) {
                     ForEach(MenuBarDisplayMode.allCases) { mode in
                         Text(mode.title).tag(mode)
-                    }
-                }
-
-                Picker("一键 SSH 默认终端", selection: Binding(
-                    get: { appState.settings.terminalApp },
-                    set: { val in appState.updateSettings { $0.terminalApp = val } }
-                )) {
-                    ForEach(TerminalApp.allCases) { term in
-                        Text(term == .system ? String(localized: "\(term.title)（\(QuickActionRunner.resolveTerminal(.system).title)）") : term.title)
-                            .tag(term)
                     }
                 }
 

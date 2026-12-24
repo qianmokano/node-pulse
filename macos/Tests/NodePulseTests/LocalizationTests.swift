@@ -21,8 +21,8 @@ struct LocalizationTests {
     private static let root = URL(filePath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    private func catalog(_ name: String) throws -> Catalog {
-        let url = Self.root.appending(path: "Resources/\(name).xcstrings")
+    private func catalog() throws -> Catalog {
+        let url = Self.root.appending(path: "Resources/Localizable.xcstrings")
         return try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
     }
 
@@ -30,25 +30,22 @@ struct LocalizationTests {
         text.matches(of: /%(?:%|@|lld|d|\.\df)/).map { String($0.output) }
     }
 
-    @Test(arguments: ["Localizable", "InfoPlist"])
-    func everyTextHasAllLanguages(name: String) throws {
-        for (key, entry) in try catalog(name).strings {
+    @Test func everyTextHasAllLanguages() throws {
+        for (key, entry) in try catalog().strings {
             for language in ["en", "zh-Hans", "zh-Hant"] {
                 let values = entry.localizations?[language]?.values ?? []
                 #expect(!values.isEmpty, "\(key) has no \(language) text")
                 for value in values {
                     #expect(!value.isEmpty, "\(key) has an empty \(language) text")
                     // A wrong or reordered specifier can crash the app.
-                    if name == "Localizable" {
-                        #expect(specifiers(in: value) == specifiers(in: key), "\(key) in \(language)")
-                    }
+                    #expect(specifiers(in: value) == specifiers(in: key), "\(key) in \(language)")
                 }
             }
         }
     }
 
     @Test func everyChineseLiteralIsInTheCatalog() throws {
-        let known = Set(try catalog("Localizable").strings.keys.map {
+        let known = Set(try catalog().strings.keys.map {
             $0.replacing(/%(?:@|lld|d|\.\df)/, with: "\u{FFFC}").replacing("%%", with: "%")
         })
         let files = FileManager.default.enumerator(at: Self.root.appending(path: "Sources"), includingPropertiesForKeys: nil)

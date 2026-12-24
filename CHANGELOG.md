@@ -7,6 +7,11 @@ The agent and the app are versioned separately.
 - The Linux installer accepts `PULSE_DOCKER=0` to keep the agent out of the `docker` group. Removing the
   user from the group by hand did not work, because the service still granted it.
 
+## App (unreleased)
+
+- Removed one-click SSH: the SSH and Copy SSH Command buttons, the SSH target of a node and the terminal
+  setting. The app no longer asks for automation permission. Nodes connected through an SSH tunnel are not affected.
+
 ## App 0.3.1
 
 - Content that scrolls under the top and bottom bars now fades out softly instead of showing through the
