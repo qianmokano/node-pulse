@@ -4,6 +4,21 @@
 
 在 macOS 菜单栏查看远程机器的状态。NodePulse 是原生 SwiftUI 应用，实时接收 `pulse-agent` 发来的数据；`pulse-agent` 是运行在每台 Linux 或 macOS 机器上的 Rust 小型后台程序。
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nodes-dark.webp">
+    <img src="docs/images/nodes-light.webp" width="32%" alt="菜单栏面板中的节点列表">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp">
+    <img src="docs/images/overview-light.webp" width="32%" alt="节点详情，包含 CPU 和内存趋势图">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/docker-dark.webp">
+    <img src="docs/images/docker-light.webp" width="32%" alt="节点上的 Docker 容器">
+  </picture>
+</p>
+
 ## 功能
 
 - 一眼看到 CPU、内存、磁盘、网络、温度和功耗，附最近几分钟的趋势图
@@ -53,13 +68,23 @@ sudo ./deploy/systemd/install-linux.sh target/release/pulse-agent
 - macOS：`~/.config/pulse-agent/config.toml`
 - Linux：`/etc/pulse-agent/config.toml`
 
-如果机器上装了 Docker，Linux 安装脚本会把 `pulse-agent` 用户加入 `docker` 组，用来读取容器状态。这个组的权限等同于 root；不需要容器数据时，请把该用户移出。
+如果机器上装了 Docker，Linux 安装脚本会把 `pulse-agent` 用户加入 `docker` 组，用来读取容器状态。这个组的权限等同于 root。不需要容器数据时，可以用下面的命令安装；它也会撤销已安装 agent 的权限，以后升级会沿用这个选择（用 `PULSE_DOCKER=1` 恢复）：
+
+```sh
+sudo PULSE_DOCKER=0 ./deploy/systemd/install-linux.sh target/release/pulse-agent
+```
 
 ### 2. 在你的 Mac 上安装应用
 
 1. 从[最新版本](https://github.com/qianmokano/node-pulse/releases/latest)下载 `NodePulse-<版本号>.zip` 并解压。
 2. 把 `NodePulse.app` 移到“应用程序”文件夹后打开。它显示在菜单栏，不会出现在程序坞。
-3. 从菜单栏面板打开设置，用地址和 Token 添加节点。
+3. 从菜单栏面板打开设置，添加节点：填写 Token，并选择一种连接方式。
+
+| 连接方式 | 填写的地址 | 前提 |
+|---|---|---|
+| Tailscale | Tailscale IP 或 MagicDNS 名称 | 两台机器都已接入 Tailscale。也可以直接从 Tailscale 设备列表导入 |
+| 直连 HTTP/S | URL，例如 `http://192.168.1.10:9199` | agent 监听了该地址，见[局域网访问](#局域网访问) |
+| SSH 隧道 | SSH 主机，或 `~/.ssh/config` 里的别名 | 已配置密钥登录，连接时不需要输入任何内容。请先在终端里连接一次，确认主机密钥 |
 
 也可以自行构建：
 
@@ -73,7 +98,7 @@ open dist/NodePulse.app
 
 ## 配置
 
-运行 `pulse-agent print-config` 可查看带注释的示例。主要选项：
+修改上文提到的配置文件后，需要[重启 agent](#管理-agent) 才会生效。要查看带注释的示例，在 macOS 上运行 `~/.local/bin/pulse-agent print-config`，在 Linux 上运行 `pulse-agent print-config`。主要选项：
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|
@@ -85,9 +110,46 @@ open dist/NodePulse.app
 | `slow_interval_secs` | `5` | 磁盘、容器和进程的采集间隔 |
 | `docker_socket` | 自动检测 | Docker Unix socket 路径 |
 
+### 局域网访问
+
+默认配置下，局域网内的其他机器无法访问 agent。请把 `listen` 设为这台机器自己的局域网地址，并为它分配固定 IP，以免地址失效：
+
+```toml
+listen = "192.168.1.10:9199"
+```
+
+这样 agent 只监听这一个地址，通过 Tailscale 或 SSH 隧道就连不上它了。Token 和数据会在局域网内明文传输，请只在可信的网络中使用。
+
+## 管理 agent
+
+| | macOS | Linux |
+|---|---|---|
+| 重启 | `launchctl kickstart -k gui/$(id -u)/com.kano.pulse-agent` | `sudo systemctl restart pulse-agent` |
+| 日志 | `~/Library/Logs/pulse-agent/` | `journalctl -u pulse-agent` |
+
+**升级：** 应用会自动更新，agent 不会。请在克隆的仓库中运行 `git pull`，再按[安装](#安装)中的步骤重新构建并运行安装脚本。已有配置会保留。
+
+**在 macOS 上卸载：**
+
+```sh
+launchctl bootout gui/$(id -u)/com.kano.pulse-agent
+rm ~/Library/LaunchAgents/com.kano.pulse-agent.plist ~/.local/bin/pulse-agent
+rm -r ~/.config/pulse-agent ~/Library/Logs/pulse-agent
+```
+
+**在 Linux 上卸载：**
+
+```sh
+sudo systemctl disable --now pulse-agent
+sudo rm /etc/systemd/system/pulse-agent.service /usr/local/bin/pulse-agent
+sudo rm -r /etc/pulse-agent
+sudo systemctl daemon-reload
+sudo userdel pulse-agent
+```
+
 ## 安全
 
-agent 使用明文 HTTP，请通过 Tailscale 或 SSH 隧道访问，不要把端口暴露到公网。除 `/v1/health` 外，所有接口都需要 Token。详见 [SECURITY.md](SECURITY.md)。
+agent 使用明文 HTTP，请通过 Tailscale 或 SSH 隧道访问，或只在可信的局域网内直连，不要把端口暴露到公网。除 `/v1/health` 外，所有接口都需要 Token。详见 [SECURITY.md](SECURITY.md)。
 
 ## 数据支持情况
 

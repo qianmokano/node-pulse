@@ -4,6 +4,9 @@ set -euo pipefail
 # NodePulse Agent Linux systemd installer
 # Usage:
 #   sudo PULSE_TOKEN="<token>" ./install-linux.sh /path/to/pulse-agent
+#
+# PULSE_DOCKER=0 keeps the agent out of the docker group, which is equivalent to root access. Upgrades
+# keep this choice until PULSE_DOCKER=1 is given.
 
 BIN_SRC="${1:-./pulse-agent}"
 INSTALL_BIN="/usr/local/bin/pulse-agent"
@@ -14,6 +17,8 @@ LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
 PORT="${PULSE_PORT:-9199}"
 TOKEN="${PULSE_TOKEN:-}"
 TOKEN_IGNORED=false
+DOCKER_OFF_MARK="# PULSE_DOCKER=0"
+DOCKER="${PULSE_DOCKER:-}"
 
 if [[ "${EUID}" -ne 0 ]]; then
   echo "Error: please run as root (e.g. sudo PULSE_TOKEN=... $0 $BIN_SRC)" >&2
@@ -33,12 +38,28 @@ if [[ ! -f "${CONFIG_FILE}" && -n "${TOKEN}" ]]; then
   fi
 fi
 
+if [[ -z "${DOCKER}" ]]; then
+  if grep -qxF "${DOCKER_OFF_MARK}" "${SERVICE_DST}" 2>/dev/null; then
+    DOCKER=0
+  else
+    DOCKER=1
+  fi
+fi
+if [[ "${DOCKER}" != 0 && "${DOCKER}" != 1 ]]; then
+  echo "Error: PULSE_DOCKER must be 0 or 1" >&2
+  exit 1
+fi
+
 if ! id -u pulse-agent >/dev/null 2>&1; then
   useradd --system --no-create-home --shell /usr/sbin/nologin pulse-agent
 fi
 
 if getent group docker >/dev/null 2>&1; then
-  usermod -aG docker pulse-agent || true
+  if [[ "${DOCKER}" == 1 ]]; then
+    usermod -aG docker pulse-agent || true
+  elif id -nG pulse-agent | grep -qw docker; then
+    gpasswd -d pulse-agent docker
+  fi
 fi
 
 install -m 0755 "${BIN_SRC}" "${INSTALL_BIN}"
@@ -97,8 +118,12 @@ WantedBy=multi-user.target
 EOF
 fi
 
-if ! getent group docker >/dev/null 2>&1; then
+# The unit grants the group by itself, even to a user who is not a member.
+if [[ "${DOCKER}" == 0 ]] || ! getent group docker >/dev/null 2>&1; then
   sed -i '/^SupplementaryGroups=docker$/d' "${SERVICE_DST}"
+fi
+if [[ "${DOCKER}" == 0 ]]; then
+  echo "${DOCKER_OFF_MARK}" >> "${SERVICE_DST}"
 fi
 
 systemctl daemon-reload
