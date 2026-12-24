@@ -184,8 +184,7 @@ struct TailscaleImportSheet: View {
         for peer in peers where selectedIDs.contains(peer.id) {
             let node = NodeConfig(
                 name: peer.hostName,
-                connection: .tailscale(host: peer.preferredAddress, port: port),
-                sshTarget: peer.preferredAddress
+                connection: .tailscale(host: peer.preferredAddress, port: port)
             )
             do {
                 try appState.upsertNode(node, token: token.isEmpty ? nil : token)

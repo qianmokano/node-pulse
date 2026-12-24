@@ -4,9 +4,7 @@ import SwiftUI
 struct NodeCardView: View {
     let node: NodeConfig
     let state: NodeRuntimeState
-    let terminalName: String
     let onSelect: () -> Void
-    let onSSH: () -> Void
     let onCopyIP: () -> Void
     let onTogglePin: () -> Void
     let onEdit: () -> Void
@@ -40,7 +38,6 @@ struct NodeCardView: View {
         }
         .onTapGesture(perform: onSelect)
         .contextMenu {
-            Button("在 \(terminalName) 中打开 SSH", systemImage: "terminal", action: onSSH)
             Button("复制地址（\(node.connection.copyableAddress)）", systemImage: "doc.on.doc", action: onCopyIP)
             Divider()
             Button("编辑节点 / 配置 Token…", systemImage: "pencil", action: onEdit)
@@ -86,15 +83,6 @@ struct NodeCardView: View {
                     .contentTransition(.numericText())
                     .foregroundStyle(.secondary)
             }
-
-            Button(action: onSSH) {
-                Label("SSH", systemImage: "terminal")
-                    .font(.pulse(.caption, weight: .semibold))
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.capsule)
-            .controlSize(.mini)
-            .help("在 \(terminalName) 中打开 SSH")
 
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .semibold))

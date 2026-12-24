@@ -78,48 +78,6 @@ public enum ConnectionMode: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-public enum TerminalApp: String, Codable, Sendable, CaseIterable, Identifiable {
-    case system = "system"
-    case iTerm2 = "iTerm2"
-    case terminal = "Terminal"
-    case otty = "Otty"
-    case ghostty = "Ghostty"
-    case warp = "Warp"
-    case wezterm = "WezTerm"
-
-    public var id: String { rawValue }
-
-    public var title: String {
-        self == .system ? String(localized: "跟随系统默认") : rawValue
-    }
-
-    /// Nil for `.system`, which stands for whichever app the user made the default.
-    public var bundleIdentifier: String? {
-        switch self {
-        case .system: return nil
-        case .iTerm2: return "com.googlecode.iterm2"
-        case .terminal: return "com.apple.Terminal"
-        case .otty: return "io.appmakes.otty"
-        case .ghostty: return "com.mitchellh.ghostty"
-        case .warp: return "dev.warp.Warp-Stable"
-        case .wezterm: return "com.github.wez.wezterm"
-        }
-    }
-
-    /// Warp has no way to run a command from outside, so SSH only copies the command and opens the app.
-    public var canRunCommands: Bool {
-        self != .warp
-    }
-
-    public init?(bundleIdentifier: String) {
-        let match = Self.allCases.first {
-            $0.bundleIdentifier?.caseInsensitiveCompare(bundleIdentifier) == .orderedSame
-        }
-        guard let match else { return nil }
-        self = match
-    }
-}
-
 public enum MenuBarDisplayMode: String, Codable, Sendable, CaseIterable, Identifiable {
     case minimal = "minimal"
     case pinnedSummary = "pinnedSummary"
@@ -138,7 +96,6 @@ public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
     public let id: UUID
     public var name: String
     public var connection: ConnectionMode
-    public var sshTarget: String
     public var customURL: String?
     public var isPinnedInMenuBar: Bool
     public var isEnabled: Bool
@@ -147,7 +104,6 @@ public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
         id: UUID = UUID(),
         name: String,
         connection: ConnectionMode,
-        sshTarget: String = "",
         customURL: String? = nil,
         isPinnedInMenuBar: Bool = false,
         isEnabled: Bool = true
@@ -155,7 +111,6 @@ public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
         self.id = id
         self.name = name
         self.connection = connection
-        self.sshTarget = sshTarget
         self.customURL = customURL
         self.isPinnedInMenuBar = isPinnedInMenuBar
         self.isEnabled = isEnabled
@@ -167,18 +122,9 @@ public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
               (1...65535).contains(port) else { return nil }
         return port
     }
-
-    public var effectiveSSHTarget: String {
-        let trimmed = sshTarget.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            return trimmed
-        }
-        return connection.copyableAddress
-    }
 }
 
 public struct AppSettings: Codable, Sendable, Equatable {
-    public var terminalApp: TerminalApp
     public var menuBarDisplayMode: MenuBarDisplayMode
     public var backgroundPollSeconds: Double
     public var pinnedPollSeconds: Double
@@ -189,7 +135,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var launchAtLogin: Bool
 
     public init(
-        terminalApp: TerminalApp = .system,
         menuBarDisplayMode: MenuBarDisplayMode = .minimal,
         backgroundPollSeconds: Double = 20,
         pinnedPollSeconds: Double = 5,
@@ -199,7 +144,6 @@ public struct AppSettings: Codable, Sendable, Equatable {
         diskAlertThreshold: Double = 90,
         launchAtLogin: Bool = false
     ) {
-        self.terminalApp = terminalApp
         self.menuBarDisplayMode = menuBarDisplayMode
         self.backgroundPollSeconds = backgroundPollSeconds
         self.pinnedPollSeconds = pinnedPollSeconds
@@ -220,7 +164,6 @@ extension AppSettings {
         }
         let defaults = AppSettings()
         self.init(
-            terminalApp: value(.terminalApp, default: defaults.terminalApp),
             menuBarDisplayMode: value(.menuBarDisplayMode, default: defaults.menuBarDisplayMode),
             backgroundPollSeconds: value(.backgroundPollSeconds, default: defaults.backgroundPollSeconds),
             pinnedPollSeconds: value(.pinnedPollSeconds, default: defaults.pinnedPollSeconds),

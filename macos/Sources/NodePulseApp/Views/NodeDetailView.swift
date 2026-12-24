@@ -179,37 +179,17 @@ struct NodeDetailView: View {
         GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 Button {
-                    appState.openSSH(for: node)
-                } label: {
-                    Label("SSH · \(appState.activeTerminal.title)", systemImage: "terminal")
-                        .font(.pulse(.body, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .buttonBorderShape(.capsule)
-                .controlSize(.regular)
-
-                Button {
                     appState.copyAddress(for: node)
                 } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .frame(width: 26, height: 24)
+                    Label("复制地址（\(node.connection.copyableAddress)）", systemImage: "doc.on.doc")
+                        .font(.pulse(.body, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .help("复制地址（\(node.connection.copyableAddress)）")
-
-                Button {
-                    appState.copySSHCommand(for: node)
-                } label: {
-                    Image(systemName: "chevron.left.forwardslash.chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 24)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .help("复制完整 SSH 命令")
+                .buttonBorderShape(.capsule)
+                .controlSize(.regular)
 
                 if let customURL = node.customURL, !customURL.isEmpty {
                     Button {

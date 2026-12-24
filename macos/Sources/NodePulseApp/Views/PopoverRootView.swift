@@ -105,13 +105,11 @@ struct PopoverRootView: View {
                             NodeCardView(
                                 node: node,
                                 state: appState.runtimeStates[node.id] ?? NodeRuntimeState(),
-                                terminalName: appState.activeTerminal.title,
                                 onSelect: {
                                     withAnimation(.snappy(duration: 0.24)) {
                                         appState.selectedNodeID = node.id
                                     }
                                 },
-                                onSSH: { appState.openSSH(for: node) },
                                 onCopyIP: { appState.copyAddress(for: node) },
                                 onTogglePin: { appState.togglePin(nodeID: node.id) },
                                 onEdit: { editingNode = node },

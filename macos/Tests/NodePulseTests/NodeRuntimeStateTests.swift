@@ -73,13 +73,13 @@ struct NodeRuntimeStateTests {
         #expect(state.lastUpdated == start.addingTimeInterval(125))
     }
 
-    @Test("The SSH host of a direct address leaves out scheme and port", arguments: [
+    @Test("The copied host of a direct address leaves out scheme and port", arguments: [
         ("192.168.1.10:9199", "192.168.1.10"), ("mini:9199", "mini"),
         ("http://mini:9199", "mini"), ("https://[fd7a::1]:9199/", "fd7a::1")
     ])
     func directAddressHost(url: String, host: String) {
         let node = NodeConfig(name: "n", connection: .direct(baseURL: url, allowInsecureTLS: false))
-        #expect(node.effectiveSSHTarget == host)
+        #expect(node.connection.copyableAddress == host)
     }
 
     @Test("Tells token problems apart from address problems that mention the token")
