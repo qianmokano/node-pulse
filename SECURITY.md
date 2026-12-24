@@ -15,4 +15,4 @@ the steps to reproduce it. Fixes are made on the latest version only.
   themselves contain secrets.
 - `/v1/health` is public and reveals the agent version.
 - On Linux the installer adds the agent user to the `docker` group when that group exists. Membership
-  is equivalent to root access.
+  is equivalent to root access. Install with `PULSE_DOCKER=0` to prevent this.
