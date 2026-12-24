@@ -107,7 +107,7 @@ struct SettingsView: View {
                 .scrollEdgeEffectStyle(.soft, for: .all)
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 if let error = appState.saveError {
                     SettingsErrorLabel(message: error)

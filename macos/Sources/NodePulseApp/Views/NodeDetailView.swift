@@ -71,10 +71,10 @@ struct NodeDetailView: View {
                 detailPlaceholder
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             floatingTopChrome(now: now)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             floatingQuickActionsDock
         }
     }
@@ -103,6 +103,8 @@ struct NodeDetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                // Bare text in a top bar makes the system draw a hard scroll edge, even with the soft style.
+                .glassEffect(.identity)
 
                 Spacer()
 
@@ -131,7 +133,8 @@ struct NodeDetailView: View {
                 options: DetailTab.allCases,
                 selection: $selectedTab,
                 label: tabLabel,
-                icon: \.symbolName
+                icon: \.symbolName,
+                floating: true
             )
 
             // Without a snapshot the placeholder already explains the problem.
@@ -150,6 +153,7 @@ struct NodeDetailView: View {
                     .buttonBorderShape(.capsule)
                     .controlSize(.mini)
                 }
+                .modifier(FloatingNoticeModifier())
             } else if state.isSnapshotOutdated(now: now), let updated = state.snapshotUpdated {
                 HStack(spacing: 5) {
                     Image(systemName: "clock.arrow.circlepath")
@@ -162,6 +166,7 @@ struct NodeDetailView: View {
                 }
                 .font(.pulse(.body))
                 .lineLimit(1)
+                .modifier(FloatingNoticeModifier())
                 .accessibilityElement(children: .combine)
             }
         }
@@ -268,5 +273,15 @@ struct NodeDetailView: View {
             return "Docker \(snapshot.docker.runningCount)"
         }
         return tab.title
+    }
+}
+
+/// Keeps a notice in the top bar readable over the content that scrolls under it.
+private struct FloatingNoticeModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .glassEffect(.regular, in: .capsule)
     }
 }

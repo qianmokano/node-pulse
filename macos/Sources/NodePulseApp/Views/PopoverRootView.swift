@@ -128,7 +128,7 @@ struct PopoverRootView: View {
                 .scrollEdgeEffectStyle(.soft, for: .all)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             floatingHeaderBar
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         }
@@ -143,6 +143,8 @@ struct PopoverRootView: View {
                 Text("NodePulse")
                     .font(.pulse(.title, weight: .semibold, design: .rounded))
             }
+            // Bare text in a top bar makes the system draw a hard scroll edge, even with the soft style.
+            .glassEffect(.identity)
 
             if !appState.enabledNodes.isEmpty {
                 let allOnline = appState.onlineCount == appState.enabledNodes.count
