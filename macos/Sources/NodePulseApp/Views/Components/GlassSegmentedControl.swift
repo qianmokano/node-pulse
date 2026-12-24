@@ -8,6 +8,8 @@ struct GlassSegmentedControl<Option: Hashable & Identifiable>: View {
     let label: (Option) -> String
     var icon: ((Option) -> String)? = nil
     var compact: Bool = false
+    /// Set when content scrolls under the control. The track is then glass, which blurs that content.
+    var floating: Bool = false
 
     @Namespace private var glassNamespace
 
@@ -35,23 +37,43 @@ struct GlassSegmentedControl<Option: Hashable & Identifiable>: View {
                         .frame(maxWidth: compact ? nil : .infinity)
                         .foregroundStyle(isSelected ? Color.primary : Color.primary.opacity(0.68))
                         .contentShape(Capsule())
-                        .modifier(SelectedGlassModifier(isSelected: isSelected, namespace: glassNamespace))
+                        .modifier(SelectedSegmentModifier(isSelected: isSelected, floating: floating, namespace: glassNamespace))
                     }
                     .buttonStyle(.plain)
                 }
             }
             .padding(3)
-            .background(Color.primary.opacity(0.12), in: Capsule())
+            .modifier(SegmentTrackModifier(floating: floating))
         }
     }
 }
 
-private struct SelectedGlassModifier: ViewModifier {
+private struct SegmentTrackModifier: ViewModifier {
+    let floating: Bool
+
+    func body(content: Content) -> some View {
+        if floating {
+            content.glassEffect(.regular, in: .capsule)
+        } else {
+            content.background(Color.primary.opacity(0.12), in: Capsule())
+        }
+    }
+}
+
+private struct SelectedSegmentModifier: ViewModifier {
     let isSelected: Bool
+    let floating: Bool
     let namespace: Namespace.ID
 
     func body(content: Content) -> some View {
-        if isSelected {
+        if isSelected, floating {
+            // The track is already glass, so the selection is a plain fill.
+            content.background {
+                Capsule()
+                    .fill(Color.primary.opacity(0.14))
+                    .matchedGeometryEffect(id: "selectedSegment", in: namespace)
+            }
+        } else if isSelected {
             content
                 .glassEffect(.regular.interactive(), in: .capsule)
                 .glassEffectID("selectedSegment", in: namespace)

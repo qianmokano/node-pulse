@@ -88,7 +88,7 @@ struct TailscaleImportSheet: View {
                 .scrollEdgeEffectStyle(.soft, for: .all)
             }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
+        .safeAreaBar(edge: .top, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("从 Tailscale 导入节点")
@@ -112,7 +112,7 @@ struct TailscaleImportSheet: View {
             .padding(.top, 14)
             .padding(.bottom, 8)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
                 if !isLoading && errorMessage == nil {
                     HStack(spacing: 8) {

@@ -93,7 +93,7 @@ struct NodeEditorSheet: View {
         }
         .formStyle(.grouped)
         .scrollEdgeEffectStyle(.soft, for: .all)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) {
                 if let testStatus {
                     HStack(spacing: 6) {
