@@ -8,11 +8,11 @@ public enum TailscaleDiscoveryError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .cliNotFound:
-            return "未检测到本机 Tailscale CLI（请先安装并登录 Tailscale）"
+            return String(localized: "未检测到本机 Tailscale CLI（请先安装并登录 Tailscale）")
         case .commandFailed(let msg):
-            return "读取 Tailscale 状态失败：\(msg)"
+            return String(localized: "读取 Tailscale 状态失败：\(msg)")
         case .timedOut:
-            return "Tailscale 没有响应，请确认它正在运行后重试"
+            return String(localized: "Tailscale 没有响应，请确认它正在运行后重试")
         }
     }
 }

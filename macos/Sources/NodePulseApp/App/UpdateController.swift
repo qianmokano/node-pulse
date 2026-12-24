@@ -44,14 +44,14 @@ public final class UpdateController {
 
     public init(bundle: Bundle = .main) {
         self.currentVersion = (bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-            ?? "未知版本"
+            ?? String(localized: "未知版本")
 
         guard bundle.bundleIdentifier != nil, bundle.bundleURL.pathExtension == "app" else {
-            unavailableMessage = "仅打包后的 App 支持检查更新"
+            unavailableMessage = String(localized: "仅打包后的 App 支持检查更新")
             return
         }
         guard UpdateConfiguration(infoDictionary: bundle.infoDictionary) != nil else {
-            unavailableMessage = "应用尚未配置 Sparkle 更新源或签名公钥"
+            unavailableMessage = String(localized: "应用尚未配置 Sparkle 更新源或签名公钥")
             return
         }
 

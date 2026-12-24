@@ -23,9 +23,9 @@ struct AgentInstallSheet: View {
     }
 
     private var inputError: String? {
-        if NodeConfig.parsePort(port) == nil { return "端口必须是 1 到 65535 之间的数字" }
+        if NodeConfig.parsePort(port) == nil { return String(localized: "端口必须是 1 到 65535 之间的数字") }
         if !QuickActionRunner.isValidAgentToken(cleanToken) {
-            return "Token 至少需要 16 个字符，且不能包含空格、引号、反斜杠或中文等特殊字符"
+            return String(localized: "Token 至少需要 16 个字符，且不能包含空格、引号、反斜杠或中文等特殊字符")
         }
         return nil
     }

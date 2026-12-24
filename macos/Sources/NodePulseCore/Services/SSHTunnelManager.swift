@@ -10,13 +10,13 @@ public enum SSHTunnelError: Error, LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidTarget(let target):
-            return "无效的 SSH 目标主机：\(target)"
+            return String(localized: "无效的 SSH 目标主机：\(target)")
         case .noFreeLocalPort:
-            return "无法分配本地转发端口"
+            return String(localized: "无法分配本地转发端口")
         case .startupFailed(let detail):
-            return "SSH 隧道建立失败：\(detail)"
+            return String(localized: "SSH 隧道建立失败：\(detail)")
         case .stillConnecting:
-            return "SSH 连接较慢，仍在尝试"
+            return String(localized: "SSH 连接较慢，仍在尝试")
         }
     }
 }
@@ -143,9 +143,9 @@ public actor SSHTunnelManager {
             }
             if SuspendingClock.now >= tunnel.startedAt + startupLimit {
                 forget(tunnel, nodeID: nodeID)
-                tunnel.failure = "连接超时"
+                tunnel.failure = String(localized: "连接超时")
                 tunnel.process.terminate()
-                throw SSHTunnelError.startupFailed("连接超时")
+                throw SSHTunnelError.startupFailed(String(localized: "连接超时"))
             }
             if SuspendingClock.now >= deadline {
                 throw SSHTunnelError.stillConnecting
@@ -157,7 +157,7 @@ public actor SSHTunnelManager {
     private func failureText(of tunnel: ActiveTunnel) async -> String {
         if let failure = tunnel.failure { return failure }
         let text = await tunnel.errorOutput.finalText()
-        return text.isEmpty ? "ssh 已退出" : text
+        return text.isEmpty ? String(localized: "ssh 已退出") : text
     }
 
     /// The node may already have a newer tunnel, which must stay tracked.

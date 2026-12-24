@@ -42,7 +42,7 @@ struct MenuBarLabelView: View {
 
     private func summaryText(for node: NodeConfig) -> String? {
         guard let state = appState.runtimeStates[node.id] else { return nil }
-        if state.offlineReason != nil { return "\(shortName(node.name)) 离线" }
+        if state.offlineReason != nil { return String(localized: "\(shortName(node.name)) 离线") }
         guard let summary = state.effectiveSummary else { return nil }
         return "\(shortName(node.name)) \(Int(summary.cpuPercent.rounded()))%·\(Int(summary.memoryPercent.rounded()))%"
     }

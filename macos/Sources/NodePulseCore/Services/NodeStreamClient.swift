@@ -11,14 +11,14 @@ public enum NodeClientError: Error, LocalizedError, Sendable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidEndpoint: return "节点地址无效"
+        case .invalidEndpoint: return String(localized: "节点地址无效")
         case .insecurePublicHTTP(let host):
-            return "已拒绝向 \(host) 明文发送 Token，请改用 https://、内网 IP 或 SSH 隧道"
-        case .missingToken: return "未配置访问 Token"
-        case .unauthorized: return "Token 验证失败（401）"
+            return String(localized: "已拒绝向 \(host) 明文发送 Token，请改用 https://、内网 IP 或 SSH 隧道")
+        case .missingToken: return String(localized: "未配置访问 Token")
+        case .unauthorized: return String(localized: "Token 验证失败（401）")
         case .httpStatus(let code): return "HTTP \(code)"
-        case .noStreamData: return "连接已关闭，未收到节点数据"
-        case .incompatibleData: return "无法识别节点数据，请检查地址，并将 App 和 Agent 升级到最新版本"
+        case .noStreamData: return String(localized: "连接已关闭，未收到节点数据")
+        case .incompatibleData: return String(localized: "无法识别节点数据，请检查地址，并将 App 和 Agent 升级到最新版本")
         }
     }
 }

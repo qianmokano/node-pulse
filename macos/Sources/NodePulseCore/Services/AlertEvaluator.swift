@@ -87,7 +87,7 @@ public struct AlertEvaluator: Sendable {
                     nodeID: node.id,
                     nodeName: node.name,
                     kind: .offline,
-                    title: "\(node.name) 已离线",
+                    title: String(localized: "\(node.name) 已离线"),
                     body: reason.message
                 ))
             }
@@ -103,8 +103,8 @@ public struct AlertEvaluator: Sendable {
                 nodeID: node.id,
                 nodeName: node.name,
                 kind: .highCPU,
-                title: "\(node.name) CPU 负载过高",
-                body: String(format: "当前 CPU 占用 %.1f%%（阈值 %.0f%%）", summary.cpuPercent, settings.cpuAlertThreshold)
+                title: String(localized: "\(node.name) CPU 负载过高"),
+                body: String(localized: "当前 CPU 占用 \(summary.cpuPercent, specifier: "%.1f")%（阈值 \(settings.cpuAlertThreshold, specifier: "%.0f")%）")
             ))
         }
 
@@ -115,8 +115,8 @@ public struct AlertEvaluator: Sendable {
                 nodeID: node.id,
                 nodeName: node.name,
                 kind: .highDisk,
-                title: "\(node.name) 磁盘空间告警",
-                body: String(format: "最高挂载点占用 %.1f%%（阈值 %.0f%%）", summary.maxDiskPercent, settings.diskAlertThreshold)
+                title: String(localized: "\(node.name) 磁盘空间告警"),
+                body: String(localized: "最高挂载点占用 \(summary.maxDiskPercent, specifier: "%.1f")%（阈值 \(settings.diskAlertThreshold, specifier: "%.0f")%）")
             ))
         }
 
@@ -126,8 +126,8 @@ public struct AlertEvaluator: Sendable {
                 nodeID: node.id,
                 nodeName: node.name,
                 kind: .dockerUnhealthy,
-                title: "\(node.name) Docker 容器异常",
-                body: "存在 \(summary.dockerUnhealthy) 个 unhealthy 容器"
+                title: String(localized: "\(node.name) Docker 容器异常"),
+                body: String(localized: "存在 \(summary.dockerUnhealthy) 个 unhealthy 容器")
             ))
         }
 

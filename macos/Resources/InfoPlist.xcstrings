@@ -1,0 +1,28 @@
+{
+  "sourceLanguage" : "zh-Hans",
+  "strings" : {
+    "NSAppleEventsUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NodePulse uses Apple Events to open SSH sessions in your terminal app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NodePulse 使用 Apple 事件在你的终端 App 中打开 SSH 会话。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "NodePulse 使用 Apple 事件在你的終端機 App 中開啟 SSH 連線。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

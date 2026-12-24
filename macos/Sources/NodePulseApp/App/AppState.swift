@@ -33,6 +33,7 @@ public final class AppState {
     /// Why the app does not start at login although the user asked for it.
     public private(set) var loginItemMessage: String?
     public let updates = UpdateController()
+    public let language = LanguageController()
 
     private let configStore: ConfigStore
     private let tokenStore: any TokenStore
@@ -143,9 +144,9 @@ public final class AppState {
             }
             guard !remaining.isEmpty else { return }
             if failed == 0 {
-                showToast("已刷新 \(remaining.count) 个节点")
+                showToast(String(localized: "已刷新 \(remaining.count) 个节点"))
             } else {
-                showToast("\(failed)/\(remaining.count) 个节点刷新失败", isError: true)
+                showToast(String(localized: "\(failed)/\(remaining.count) 个节点刷新失败"), isError: true)
             }
         }
     }
@@ -162,9 +163,9 @@ public final class AppState {
             refreshingNodeIDs.remove(node.id)
             if succeeded {
                 reconnectIdleStream(for: node)
-                showToast("已刷新 \(node.name)")
+                showToast(String(localized: "已刷新 \(node.name)"))
             } else {
-                showToast("\(node.name) 刷新失败", isError: true)
+                showToast(String(localized: "\(node.name) 刷新失败"), isError: true)
             }
         }
     }
@@ -282,16 +283,16 @@ public final class AppState {
     public func setLaunchAtLogin(_ enabled: Bool) {
         loginItemMessage = nil
         guard loginItem.status() != .unavailable else {
-            loginItemMessage = "只有打包后的 App 才能设置开机自启"
+            loginItemMessage = String(localized: "只有打包后的 App 才能设置开机自启")
             return
         }
         do {
             try loginItem.setEnabled(enabled)
         } catch {
-            loginItemMessage = "开机自启设置失败：\(error.localizedDescription)"
+            loginItemMessage = String(localized: "开机自启设置失败：\(error.localizedDescription)")
         }
         if enabled, loginItem.status() == .needsApproval {
-            loginItemMessage = "请在“系统设置 › 通用 › 登录项”中允许 NodePulse"
+            loginItemMessage = String(localized: "请在“系统设置 › 通用 › 登录项”中允许 NodePulse")
         }
         syncLaunchAtLogin()
     }
@@ -334,7 +335,7 @@ public final class AppState {
     }
 
     private func reportSaveError(_ error: any Error) {
-        let message = "配置保存失败：\(error.localizedDescription)"
+        let message = String(localized: "配置保存失败：\(error.localizedDescription)")
         saveError = message
         showToast(message, isError: true)
     }
@@ -342,7 +343,7 @@ public final class AppState {
     public func testConnection(node: NodeConfig, token: String) async -> Result<String, Error> {
         do {
             let (summary, rtt) = try await client.probe(node: node, token: token)
-            return .success("连接成功：\(summary.hostname)（\(summary.os)/\(summary.arch)，\(rtt) ms）")
+            return .success(String(localized: "连接成功：\(summary.hostname)（\(summary.os)/\(summary.arch)，\(rtt) ms）"))
         } catch {
             return .failure(error)
         }
@@ -358,7 +359,7 @@ public final class AppState {
     public func openSSH(for node: NodeConfig) {
         // Repeated clicks while macOS asks for permission must not open several windows afterwards.
         guard openingSSHNodeIDs.insert(node.id).inserted else {
-            showToast("正在等待 \(activeTerminal.title) 响应，请检查是否有授权提示")
+            showToast(String(localized: "正在等待 \(activeTerminal.title) 响应，请检查是否有授权提示"))
             return
         }
         updateActiveTerminal()
@@ -368,8 +369,8 @@ public final class AppState {
             do {
                 try await QuickActionRunner.openSSH(target: node.effectiveSSHTarget, terminal: terminal)
                 showToast(terminal.canRunCommands
-                    ? "已在 \(terminal.title) 打开 SSH"
-                    : "SSH 命令已复制，请在 \(terminal.title) 中粘贴")
+                    ? String(localized: "已在 \(terminal.title) 打开 SSH")
+                    : String(localized: "SSH 命令已复制，请在 \(terminal.title) 中粘贴"))
             } catch {
                 showToast(error.localizedDescription, isError: true)
             }
@@ -379,14 +380,14 @@ public final class AppState {
     public func copyAddress(for node: NodeConfig) {
         let addr = node.connection.copyableAddress
         QuickActionRunner.copyToClipboard(addr)
-        showToast("已复制：\(addr)")
+        showToast(String(localized: "已复制：\(addr)"))
     }
 
     public func copySSHCommand(for node: NodeConfig) {
         do {
             let cmd = try QuickActionRunner.buildSSHCommand(target: node.effectiveSSHTarget)
             QuickActionRunner.copyToClipboard(cmd)
-            showToast("已复制 SSH 命令")
+            showToast(String(localized: "已复制 SSH 命令"))
         } catch {
             showToast(error.localizedDescription, isError: true)
         }

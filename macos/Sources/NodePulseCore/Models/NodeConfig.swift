@@ -90,7 +90,7 @@ public enum TerminalApp: String, Codable, Sendable, CaseIterable, Identifiable {
     public var id: String { rawValue }
 
     public var title: String {
-        self == .system ? "跟随系统默认" : rawValue
+        self == .system ? String(localized: "跟随系统默认") : rawValue
     }
 
     /// Nil for `.system`, which stands for whichever app the user made the default.
@@ -128,8 +128,8 @@ public enum MenuBarDisplayMode: String, Codable, Sendable, CaseIterable, Identif
 
     public var title: String {
         switch self {
-        case .minimal: return "极简图标 + 状态点"
-        case .pinnedSummary: return "置顶单机实时摘要"
+        case .minimal: return String(localized: "极简图标 + 状态点")
+        case .pinnedSummary: return String(localized: "置顶单机实时摘要")
         }
     }
 }
@@ -250,7 +250,7 @@ public struct OfflineReason: Sendable, Equatable {
     }
 
     /// The agent answers, but its values no longer change.
-    public static let frozenData = OfflineReason(message: "Agent 有响应，但数据已停止更新，请重启或升级 Agent")
+    public static let frozenData = OfflineReason(message: String(localized: "Agent 有响应，但数据已停止更新，请重启或升级 Agent"))
 
     public init(error: any Error) {
         let kind: Kind = switch error {

@@ -2,10 +2,17 @@ import NodePulseCore
 import SwiftUI
 
 struct ProcessesTabView: View {
-    enum SortBy: String, CaseIterable, Identifiable {
-        case cpu = "按 CPU"
-        case memory = "按内存"
-        var id: String { rawValue }
+    enum SortBy: CaseIterable, Identifiable {
+        case cpu
+        case memory
+        var id: Self { self }
+
+        var title: String {
+            switch self {
+            case .cpu: return String(localized: "按 CPU")
+            case .memory: return String(localized: "按内存")
+            }
+        }
     }
 
     let processes: [ProcessMetrics]
@@ -35,7 +42,7 @@ struct ProcessesTabView: View {
                 GlassSegmentedControl(
                     options: SortBy.allCases,
                     selection: $sortBy,
-                    label: \.rawValue,
+                    label: \.title,
                     compact: true
                 )
             }
