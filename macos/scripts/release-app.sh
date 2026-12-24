@@ -92,6 +92,8 @@ cp "${DIST_DIR}/${ARCHIVE}" "${SPARKLE_ARCHIVES_DIR}/${ARCHIVE}"
   --link "https://github.com/${REPO}/releases" \
   --maximum-deltas 0 \
   "${SPARKLE_ARCHIVES_DIR}"
+# generate_appcast applies the prefix to older archives too, but each one is in the release of its own version.
+sed -i '' -E 's|/app-v[^/"]+/NodePulse-([^/"]+)\.zip"|/app-v\1/NodePulse-\1.zip"|' "${SPARKLE_ARCHIVES_DIR}/appcast.xml"
 if ! grep -q 'sparkle:edSignature="' "${SPARKLE_ARCHIVES_DIR}/appcast.xml"; then
   fail "generated appcast.xml is not signed; SUPublicEDKey must match the Sparkle key in your keychain"
 fi
