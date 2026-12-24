@@ -10,16 +10,16 @@ streams live metrics from `pulse-agent`, a small Rust daemon running on each Lin
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nodes-dark.webp">
-    <img src="docs/images/nodes-light.webp" width="32%" alt="Node list in the menu bar panel">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nodes-en-dark.webp">
+    <img src="docs/images/nodes-en-light.webp" width="32%" alt="Node list in the menu bar panel">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.webp">
-    <img src="docs/images/overview-light.webp" width="32%" alt="Node details with CPU and memory charts">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-en-dark.webp">
+    <img src="docs/images/overview-en-light.webp" width="32%" alt="Node details with CPU and memory charts">
   </picture>
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/docker-dark.webp">
-    <img src="docs/images/docker-light.webp" width="32%" alt="Docker containers of a node">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/docker-en-dark.webp">
+    <img src="docs/images/docker-en-light.webp" width="32%" alt="Docker containers of a node">
   </picture>
 </p>
 
@@ -34,7 +34,8 @@ streams live metrics from `pulse-agent`, a small Rust daemon running on each Lin
 - Automatic updates powered by Sparkle, with manual checks in Settings
 - Tokens are stored in the macOS Keychain
 
-The app interface is currently in Simplified Chinese only.
+The app is available in English, Simplified Chinese and Traditional Chinese. It follows the system language
+unless you choose another one in Settings.
 
 ## Requirements
 
