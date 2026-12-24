@@ -7,7 +7,7 @@ The agent and the app are versioned separately.
 - The Linux installer accepts `PULSE_DOCKER=0` to keep the agent out of the `docker` group. Removing the
   user from the group by hand did not work, because the service still granted it.
 
-## App (unreleased)
+## App 0.3.1
 
 - Content that scrolls under the top and bottom bars now fades out softly instead of showing through the
   text on the bars. The tabs and the offline notice in node details are on glass, which blurs what is behind them.
