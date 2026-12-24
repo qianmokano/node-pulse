@@ -7,7 +7,7 @@ The agent and the app are versioned separately.
 - The Linux installer accepts `PULSE_DOCKER=0` to keep the agent out of the `docker` group. Removing the
   user from the group by hand did not work, because the service still granted it.
 
-## App (unreleased)
+## App 0.3.0
 
 - The app is now available in English and Traditional Chinese as well as Simplified Chinese. It follows
   the system language unless you choose another one in Settings › General and Alerts.
