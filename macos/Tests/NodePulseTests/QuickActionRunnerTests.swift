@@ -15,6 +15,8 @@ struct QuickActionRunnerTests {
         #expect(QuickActionRunner.isSafeSSHTarget("$(whoami)@host") == false)
         #expect(QuickActionRunner.isSafeSSHTarget("-o ProxyCommand=evil host") == false)
         #expect(QuickActionRunner.isSafeSSHTarget("host -p 99999") == false)
+        #expect(QuickActionRunner.isSafeSSHTarget("-p 2222") == false)
+        #expect(QuickActionRunner.isSafeSSHTarget("a b") == false)
         #expect(QuickActionRunner.parseSSHArguments(" admin@203.0.113.10 -p 2222 ") == ["admin@203.0.113.10", "-p", "2222"])
     }
 
@@ -48,6 +50,29 @@ struct QuickActionRunnerTests {
         for token in ["", "short", "with a space 0123456789", "quote\"0123456789abc", "back\\slash0123456789", "令牌0123456789abcdef"] {
             #expect(!QuickActionRunner.isValidAgentToken(token), "\(token)")
         }
+    }
+
+    @Test("Accepts only listen addresses that the installed agent accepts too")
+    func listenAddresses() {
+        for address in ["auto-tailscale", "Auto-Tailscale", "127.0.0.1:9199", "192.168.1.10:1", "[::1]:9199"] {
+            #expect(QuickActionRunner.isValidListenAddress(address), "\(address)")
+        }
+        for address in [
+            "", "192.168.1.10", "192.168.1.10:", "192.168.1.10:0", "192.168.1.10:65536", "192.168.1.10:+80",
+            "192.168.1:9199", "192.168.1.010:9199", "mini:9199", ":9199", "::1:9199", "[::1]", "[]:9199",
+            "0.0.0.0:9199", "[::]:9199", "http://192.168.1.10:9199"
+        ] {
+            #expect(!QuickActionRunner.isValidListenAddress(address), "\(address)")
+        }
+    }
+
+    @Test("Custom links work without a scheme", arguments: [
+        ("panel.example.com", "https://panel.example.com"), (" 192.0.2.1:8080/a?b=c ", "https://192.0.2.1:8080/a?b=c"),
+        ("HTTP://example.com", "HTTP://example.com"), ("ftp://example.com", nil), ("https://", nil), ("", nil),
+        ("javascript:alert(1)", nil), ("file:///etc/hosts", nil)
+    ])
+    func customLinks(text: String, url: String?) {
+        #expect(QuickActionRunner.webURL(text)?.absoluteString == url)
     }
 
     @Test("Recognizes the scheme of a direct address in any case", arguments: [

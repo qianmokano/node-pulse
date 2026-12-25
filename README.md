@@ -110,8 +110,8 @@ A self-built app is signed ad hoc, so macOS may ask for Keychain access again af
 ## Configuration
 
 Edit the configuration file shown above, then [restart the agent](#managing-the-agent). For a commented
-example, run `~/.local/bin/pulse-agent print-config` on macOS or `pulse-agent print-config` on Linux. The
-main options are:
+example, run `~/.local/bin/pulse-agent print-config` on macOS or `pulse-agent print-config` on Linux. To
+check your changes first, run `pulse-agent check-config --config <file>` in the same way. The main options are:
 
 | Option | Default | Description |
 |---|---|---|

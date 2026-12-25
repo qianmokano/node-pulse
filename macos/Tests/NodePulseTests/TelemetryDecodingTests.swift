@@ -47,6 +47,18 @@ struct TelemetryDecodingTests {
         #expect(snap.docker.containers.first?.health == "healthy")
     }
 
+    @Test("Paused and restarting containers do not count as stopped")
+    func containerStates() throws {
+        let containers = ["running", "paused", "restarting", "exited", "created"].map {
+            #"{"id":"\#($0)","name":"n","image":"i","state":"\#($0)","statusText":""}"#
+        }.joined(separator: ",")
+        let json = #"{"available":true,"runningCount":1,"stoppedCount":4,"unhealthyCount":0,"containers":[\#(containers)]}"#
+        let docker = try JSONDecoder().decode(DockerMetrics.self, from: Data(json.utf8))
+        #expect(docker.pausedCount == 1)
+        #expect(docker.restartingCount == 1)
+        #expect(docker.inactiveCount == 2)
+    }
+
     @Test("Accepts agents that do not report stale values")
     func decodesOlderAgents() throws {
         for name in ["snapshot-macos.json", "summary.json"] {

@@ -97,7 +97,7 @@ open dist/NodePulse.app
 
 ## 配置
 
-修改上文提到的配置文件后，需要[重启 agent](#管理-agent) 才会生效。要查看带注释的示例，在 macOS 上运行 `~/.local/bin/pulse-agent print-config`，在 Linux 上运行 `pulse-agent print-config`。主要选项：
+修改上文提到的配置文件后，需要[重启 agent](#管理-agent) 才会生效。要查看带注释的示例，在 macOS 上运行 `~/.local/bin/pulse-agent print-config`，在 Linux 上运行 `pulse-agent print-config`。用同样的方式运行 `pulse-agent check-config --config <文件>`，可以先检查改好的配置。主要选项：
 
 | 选项 | 默认值 | 说明 |
 |---|---|---|

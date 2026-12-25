@@ -6,11 +6,23 @@ The agent and the app are versioned separately.
 
 - The Linux installer accepts `PULSE_DOCKER=0` to keep the agent out of the `docker` group. Removing the
   user from the group by hand did not work, because the service still granted it.
+- The agent no longer starts with the public placeholder token of `print-config`. If you still use it,
+  generate a token with `pulse-agent token-gen` before you upgrade.
+- The installers no longer save settings that the agent does not accept, such as a listen address without
+  a port. Running the installer again could not correct them. `pulse-agent check-config --config <file>`
+  checks a configuration by hand.
+- Errors in the configuration file no longer print the affected line, which could put the token in the log.
 
 ## App (unreleased)
 
 - Removed one-click SSH: the SSH and Copy SSH Command buttons, the SSH target of a node and the terminal
   setting. The app no longer asks for automation permission. Nodes connected through an SSH tunnel are not affected.
+- The install command is only offered for a listen address that the agent accepts.
+- Custom links without `https://` now work, and invalid ones are reported in the node editor.
+- SSH addresses without a host or with more than one are now reported as invalid.
+- Fixed two SSH tunnels that start at the same time being able to get the same local port.
+- Fixed a node still being polled at the pinned rate after another one was pinned in the node editor.
+- Paused and restarting containers are no longer shown as stopped.
 
 ## App 0.3.1
 

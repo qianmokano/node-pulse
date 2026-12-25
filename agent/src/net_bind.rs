@@ -21,7 +21,10 @@ pub enum BindError {
 impl std::fmt::Display for BindError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::InvalidAddress(s) => write!(f, "invalid listen address '{s}'"),
+            Self::InvalidAddress(s) => write!(
+                f,
+                "invalid listen address '{s}', expected auto-tailscale or ip:port"
+            ),
             Self::UnsafeWildcard(addr) => write!(
                 f,
                 "refusing to bind wildcard address {addr} without allow_all_interfaces=true"

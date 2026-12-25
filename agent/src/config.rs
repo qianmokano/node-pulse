@@ -11,6 +11,8 @@ pub const DEFAULT_FAST_INTERVAL_SECS: u64 = 2;
 pub const DEFAULT_SLOW_INTERVAL_SECS: u64 = 5;
 pub const DEFAULT_HISTORY_CAPACITY: usize = 450;
 pub const DEFAULT_TOP_PROCESSES: usize = 10;
+/// Stands in the example configuration, so anyone knows it.
+const PLACEHOLDER_TOKEN: &str = "REPLACE_WITH_SECURE_TOKEN_AT_LEAST_16_CHARS";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -54,13 +56,43 @@ impl Default for AgentConfig {
 impl AgentConfig {
     pub fn from_file(path: &Path) -> Result<Self, ConfigError> {
         let content = fs::read_to_string(path).map_err(|e| ConfigError::Io(e.to_string()))?;
-        toml::from_str(&content).map_err(|e| ConfigError::Parse(e.to_string()))
+        Self::parse(&content)
+    }
+
+    /// Errors never quote the file, because they end up in logs and the file contains the token.
+    fn parse(content: &str) -> Result<Self, ConfigError> {
+        let error = |e: toml::de::Error, detail: String| {
+            let line = e
+                .span()
+                .and_then(|span| content.get(..span.start))
+                .map(|before| format!("line {}: ", before.matches('\n').count() + 1))
+                .unwrap_or_default();
+            ConfigError::Parse(format!("{line}{detail}"))
+        };
+        // Syntax errors describe only the syntax, but errors about a value contain the value.
+        toml::from_str::<toml::Table>(content).map_err(|e| {
+            let detail = e.message().to_string();
+            error(e, detail)
+        })?;
+        toml::from_str(content).map_err(|e| {
+            let detail = match e.message().rsplit_once(", expected ") {
+                Some((_, expected)) => format!("invalid value, expected {expected}"),
+                None => "invalid value".to_string(),
+            };
+            error(e, detail)
+        })
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
         if self.token.trim().len() < 16 {
             return Err(ConfigError::Invalid(
                 "token must be provided and at least 16 characters (use `pulse-agent token-gen`)"
+                    .to_string(),
+            ));
+        }
+        if self.token.trim() == PLACEHOLDER_TOKEN {
+            return Err(ConfigError::Invalid(
+                "token is still the public placeholder of the example (use `pulse-agent token-gen`)"
                     .to_string(),
             ));
         }
@@ -155,10 +187,37 @@ mod tests {
     }
 
     #[test]
-    fn example_toml_parses_and_validates() {
-        let cfg: AgentConfig = toml::from_str(AgentConfig::example_toml()).expect("parse example");
+    fn example_toml_needs_only_a_token() {
+        let mut cfg = AgentConfig::parse(AgentConfig::example_toml()).expect("parse example");
         assert_eq!(cfg.listen, "auto-tailscale");
         assert_eq!(cfg.port, 9199);
+        assert_eq!(cfg.token, PLACEHOLDER_TOKEN);
+        assert!(cfg.validate().is_err());
+        cfg.token = generate_token();
         assert!(cfg.validate().is_ok());
+    }
+
+    #[test]
+    fn parse_errors_name_the_line_but_never_the_token() {
+        for (line, expected) in [
+            ("token = \"s3cret-0123456789", ""),
+            ("token = s3cret-0123456789", ""),
+            ("token = \"s3cret-0123456789\" x", ""),
+            ("token = \"s3cret\\q0123456789\"", ""),
+            ("token \"s3cret-0123456789\"", ""),
+            ("s3cret-0123456789", ""),
+            ("token = 's3cret-0123456789", ""),
+            ("token = [\"s3cret-0123456789\"]", "expected a string"),
+            ("port = \"s3cret, expected 0123456789\"", "expected u16"),
+            ("token = 12345678901234567", "expected a string"),
+        ] {
+            let content = format!("listen = \"auto-tailscale\"\n{line}\n");
+            let message = AgentConfig::parse(&content).unwrap_err().to_string();
+            assert!(message.contains("line 2: "), "{line}: {message}");
+            assert!(message.contains(expected), "{line}: {message}");
+            for secret in ["s3cret", "0123456789", "12345678901234567"] {
+                assert!(!message.contains(secret), "{line}: {message}");
+            }
+        }
     }
 }

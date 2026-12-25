@@ -272,9 +272,15 @@ public struct DockerMetrics: Codable, Sendable, Equatable {
     public let available: Bool
     public let socket: String?
     public let runningCount: Int
+    /// Every container that is not running, so also paused and restarting ones.
     public let stoppedCount: Int
     public let unhealthyCount: Int
     public let containers: [DockerContainer]
+
+    public var pausedCount: Int { containers.count { $0.state == "paused" } }
+    public var restartingCount: Int { containers.count { $0.state == "restarting" } }
+    /// `stoppedCount` without the containers that are only paused or restarting.
+    public var inactiveCount: Int { max(0, stoppedCount - pausedCount - restartingCount) }
 }
 
 public struct DockerContainer: Codable, Sendable, Equatable, Identifiable {

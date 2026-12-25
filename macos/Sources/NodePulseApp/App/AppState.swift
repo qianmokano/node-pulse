@@ -199,6 +199,7 @@ public final class AppState {
     /// Throws without changing anything if the token or the node cannot be stored.
     public func upsertNode(_ updated: NodeConfig, token: String?) throws {
         let existing = nodes.first { $0.id == updated.id }
+        let previousPinnedID = pinnedNode?.id
         var newNodes = nodes
         if updated.isPinnedInMenuBar {
             for idx in newNodes.indices { newNodes[idx].isPinnedInMenuBar = false }
@@ -226,6 +227,7 @@ public final class AppState {
         nodeRevisions[updated.id, default: 0] += 1
         refreshingNodeIDs.remove(updated.id)
         restartMonitor(for: updated)
+        restartPinnedPolls(previousPinnedID: previousPinnedID, except: updated.id)
         // A changed SSH address replaces its own tunnel, but nothing else ends one no longer in use.
         if !updated.isEnabled || !updated.connection.usesSSHTunnel {
             Task { await client.stopTunnel(for: updated.id) }
@@ -233,6 +235,7 @@ public final class AppState {
     }
 
     public func deleteNode(id: UUID) {
+        let previousPinnedID = pinnedNode?.id
         guard saveOrReport(nodes.filter { $0.id != id }) else { return }
         cancelTasks(for: id)
         runtimeStates.removeValue(forKey: id)
@@ -243,6 +246,7 @@ public final class AppState {
             selectedNodeID = nil
         }
         tokenStore.deleteToken(for: id)
+        restartPinnedPolls(previousPinnedID: previousPinnedID, except: id)
         Task { await client.stopTunnel(for: id) }
     }
 
@@ -384,6 +388,17 @@ public final class AppState {
             startSSEMonitor(target)
         } else {
             startBackgroundPoll(target)
+        }
+    }
+
+    /// The pinned node is polled at its own interval, so the old and the new one must start over when
+    /// another node takes its place.
+    private func restartPinnedPolls(previousPinnedID: UUID?, except editedID: UUID) {
+        let pinnedID = pinnedNode?.id
+        guard pinnedID != previousPinnedID, !isPopoverVisible,
+              settings.menuBarDisplayMode == .pinnedSummary else { return }
+        for node in enabledNodes where node.id != editedID && [pinnedID, previousPinnedID].contains(node.id) {
+            restartMonitor(for: node)
         }
     }
 

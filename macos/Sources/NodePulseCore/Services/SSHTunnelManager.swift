@@ -51,6 +51,7 @@ public actor SSHTunnelManager {
     private let sshExecutable: URL
     private let waitTimeout: Duration
     private let startupLimit: Duration
+    private let findFreePort: @Sendable () -> UInt16?
 
     /// A caller gives up after `waitTimeout`, but ssh keeps connecting so that a later call can use it.
     /// `ConnectTimeout` applies to each address and jump host, so slow hosts can need longer than one wait.
@@ -60,6 +61,21 @@ public actor SSHTunnelManager {
         waitTimeout: Duration = .seconds(20),
         startupLimit: Duration = .seconds(90)
     ) {
+        self.init(
+            sshExecutable: sshExecutable,
+            waitTimeout: waitTimeout,
+            startupLimit: startupLimit,
+            findFreePort: Self.findFreeLoopbackPort
+        )
+    }
+
+    init(
+        sshExecutable: URL,
+        waitTimeout: Duration = .seconds(20),
+        startupLimit: Duration = .seconds(90),
+        findFreePort: @escaping @Sendable () -> UInt16?
+    ) {
+        self.findFreePort = findFreePort
         self.sshExecutable = sshExecutable
         self.waitTimeout = waitTimeout
         self.startupLimit = startupLimit
@@ -83,7 +99,7 @@ public actor SSHTunnelManager {
         try Task.checkCancellation()
         stopTunnel(nodeID: nodeID)
 
-        guard let localPort = findFreeLoopbackPort() else {
+        guard let localPort = unusedPort() else {
             throw SSHTunnelError.noFreeLocalPort
         }
 
@@ -181,7 +197,18 @@ public actor SSHTunnelManager {
         }
     }
 
-    private func findFreeLoopbackPort() -> UInt16? {
+    /// A port stays free until its ssh has connected, so the system can offer it again meanwhile. Sharing it
+    /// would send the token of one node to another.
+    private func unusedPort() -> UInt16? {
+        let used = Set(tunnels.values.map(\.localPort))
+        for _ in 0..<20 {
+            guard let port = findFreePort() else { return nil }
+            if !used.contains(port) { return port }
+        }
+        return nil
+    }
+
+    private static func findFreeLoopbackPort() -> UInt16? {
         let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }

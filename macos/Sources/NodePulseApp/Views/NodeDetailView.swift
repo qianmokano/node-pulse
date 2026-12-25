@@ -191,9 +191,9 @@ struct NodeDetailView: View {
                 .buttonBorderShape(.capsule)
                 .controlSize(.regular)
 
-                if let customURL = node.customURL, !customURL.isEmpty {
+                if let customURL = node.customURL.flatMap(QuickActionRunner.webURL) {
                     Button {
-                        QuickActionRunner.openURL(customURL)
+                        NSWorkspace.shared.open(customURL)
                     } label: {
                         Image(systemName: "safari")
                             .font(.system(size: 11.5, weight: .semibold))
@@ -201,7 +201,7 @@ struct NodeDetailView: View {
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
-                    .help("打开自定义链接：\(customURL)")
+                    .help("打开自定义链接：\(customURL.absoluteString)")
                 }
             }
         }

@@ -12,6 +12,7 @@ BIN_SRC="${1:-./pulse-agent}"
 INSTALL_BIN="/usr/local/bin/pulse-agent"
 CONFIG_DIR="/etc/pulse-agent"
 CONFIG_FILE="${CONFIG_DIR}/config.toml"
+NEW_CONFIG="${CONFIG_FILE}.new"
 SERVICE_DST="/etc/systemd/system/pulse-agent.service"
 LISTEN_ADDR="${PULSE_LISTEN:-auto-tailscale}"
 PORT="${PULSE_PORT:-9199}"
@@ -69,7 +70,8 @@ if [[ ! -f "${CONFIG_FILE}" ]]; then
   if [[ -z "${TOKEN}" ]]; then
     TOKEN="$("${INSTALL_BIN}" token-gen)"
   fi
-  cat > "${CONFIG_FILE}" <<EOF
+  trap 'rm -f "${NEW_CONFIG}"' EXIT
+  cat > "${NEW_CONFIG}" <<EOF
 listen = "${LISTEN_ADDR}"
 port = ${PORT}
 token = "${TOKEN}"
@@ -79,11 +81,22 @@ slow_interval_secs = 5
 history_capacity = 450
 top_processes = 10
 EOF
-  chown root:pulse-agent "${CONFIG_FILE}"
-  chmod 0640 "${CONFIG_FILE}"
+  # Saved only if the agent accepts it, because later runs keep an existing configuration.
+  if ! "${INSTALL_BIN}" check-config --config "${NEW_CONFIG}" >/dev/null; then
+    echo "Error: the agent does not accept these settings, so no configuration was saved." >&2
+    echo "Correct PULSE_LISTEN, PULSE_PORT or PULSE_TOKEN and run this again." >&2
+    exit 1
+  fi
+  chown root:pulse-agent "${NEW_CONFIG}"
+  chmod 0640 "${NEW_CONFIG}"
+  mv "${NEW_CONFIG}" "${CONFIG_FILE}"
   echo "Created ${CONFIG_FILE}"
 else
   echo "Keeping existing ${CONFIG_FILE}"
+  if ! "${INSTALL_BIN}" check-config --config "${CONFIG_FILE}" >/dev/null; then
+    echo "Warning: the agent does not accept this configuration, see the error above." >&2
+    echo "Correct it, or delete it and run this again to create a new one." >&2
+  fi
   if [[ -n "${TOKEN}" ]] && ! grep -qF "token = \"${TOKEN}\"" "${CONFIG_FILE}"; then
     TOKEN_IGNORED=true
   fi
