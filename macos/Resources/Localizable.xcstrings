@@ -2779,6 +2779,28 @@
         }
       }
     },
+    "暂停 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paused %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停 %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫停 %lld"
+          }
+        }
+      }
+    },
     "暂无监控节点" : {
       "localizations" : {
         "en" : {
@@ -3479,6 +3501,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "登入 macOS 時自動啟動"
+          }
+        }
+      }
+    },
+    "监听地址必须是 auto-tailscale 或 IP:端口（如 192.168.1.10:9199），且不能是 0.0.0.0 或 [::]" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The listen address must be auto-tailscale or IP:port (such as 192.168.1.10:9199), and cannot be 0.0.0.0 or [::]"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "监听地址必须是 auto-tailscale 或 IP:端口（如 192.168.1.10:9199），且不能是 0.0.0.0 或 [::]"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "監聽位址必須是 auto-tailscale 或 IP:連接埠（如 192.168.1.10:9199），且不能是 0.0.0.0 或 [::]"
           }
         }
       }
@@ -4689,6 +4733,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取樣中⋯"
+          }
+        }
+      }
+    },
+    "重启中 %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restarting %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重启中 %lld"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新啟動中 %lld"
           }
         }
       }

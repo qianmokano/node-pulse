@@ -249,6 +249,7 @@ pub struct DockerMetrics {
     pub available: bool,
     pub socket: Option<String>,
     pub running_count: u32,
+    /// Every container that is not running, so also paused and restarting ones.
     pub stopped_count: u32,
     pub unhealthy_count: u32,
     pub containers: Vec<DockerContainer>,

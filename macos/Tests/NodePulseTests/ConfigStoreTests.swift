@@ -50,6 +50,18 @@ struct ConfigStoreTests {
         #expect(store.loadSettings() == changed)
     }
 
+    @Test("Saved nodes keep the key that app 0.3.1 needs after a downgrade")
+    func nodesForOlderApp() throws {
+        let node = NodeConfig(
+            name: "n", connection: .direct(baseURL: "http://192.0.2.10", allowInsecureTLS: true),
+            customURL: "https://example.com", isPinnedInMenuBar: true, isEnabled: false
+        )
+        let data = try JSONEncoder().encode(node)
+        let json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(json["sshTarget"] as? String == "")
+        #expect(try JSONDecoder().decode(NodeConfig.self, from: data) == node)
+    }
+
     @Test("Nodes saved with the removed SSH target still load")
     func nodesWithRemovedSSHTarget() throws {
         let directory = try makeDirectory()

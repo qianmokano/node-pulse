@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 public enum QuickActionRunner {
-    /// Validates that an SSH target string only contains safe host/user/port flags (no shell metacharacters).
+    /// Whether an SSH target is exactly one host, with an optional user and port, and no shell metacharacters.
     public static func isSafeSSHTarget(_ target: String) -> Bool {
         let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed.count <= 256 else { return false }
@@ -11,7 +11,7 @@ public enum QuickActionRunner {
             return false
         }
         let tokens = trimmed.split(separator: " ").map(String.init)
-        guard !tokens.isEmpty else { return false }
+        var hosts = 0
         var idx = 0
         while idx < tokens.count {
             let tok = tokens[idx]
@@ -23,10 +23,11 @@ public enum QuickActionRunner {
             } else if tok.hasPrefix("-") {
                 return false
             } else {
+                hosts += 1
                 idx += 1
             }
         }
-        return true
+        return hosts == 1
     }
 
     /// Parses a validated SSH target into argv tokens suitable for `Process` execution.
@@ -47,11 +48,13 @@ public enum QuickActionRunner {
         pasteboard.setString(text, forType: .string)
     }
 
-    public static func openURL(_ urlString: String) {
-        guard let url = URL(string: urlString),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else { return }
-        NSWorkspace.shared.open(url)
+    /// The web address that `text` stands for, with https unless it names a scheme. Nil if it is not one.
+    public static func webURL(_ text: String) -> URL? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: clean.contains("://") ? clean : "https://\(clean)"),
+              ["http", "https"].contains(url.scheme?.lowercased()),
+              url.host?.isEmpty == false else { return nil }
+        return url
     }
 
     public static func generateSecureToken() -> String {
@@ -70,6 +73,32 @@ public enum QuickActionRunner {
         token.count >= 16 && token.unicodeScalars.allSatisfy {
             ("!"..."~").contains($0) && $0 != "\"" && $0 != "\\"
         }
+    }
+
+    /// Whether the agent can listen on `address` with the configuration its installers write, which does
+    /// not allow all interfaces.
+    public static func isValidListenAddress(_ address: String) -> Bool {
+        if isAutoListenAddress(address) { return true }
+        guard let colon = address.lastIndex(of: ":") else { return false }
+        let port = address[address.index(after: colon)...]
+        guard port.allSatisfy({ ("0"..."9").contains($0) }), NodeConfig.parsePort(String(port)) != nil else {
+            return false
+        }
+        let host = address[..<colon]
+        if host.hasPrefix("["), host.hasSuffix("]") {
+            var ip = in6_addr()
+            guard inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &ip) == 1 else { return false }
+            return withUnsafeBytes(of: ip) { $0.contains { $0 != 0 } }
+        }
+        // The agent rejects leading zeros, which `inet_pton` allows.
+        guard !host.split(separator: ".").contains(where: { $0.count > 1 && $0.hasPrefix("0") }) else { return false }
+        var ip = in_addr()
+        return inet_pton(AF_INET, String(host), &ip) == 1 && ip.s_addr != 0
+    }
+
+    /// Only this address uses the separate port. Any other contains its own.
+    public static func isAutoListenAddress(_ address: String) -> Bool {
+        address.lowercased() == "auto-tailscale"
     }
 
     /// For the `agent` folder of the repository, after `cargo build --release`.

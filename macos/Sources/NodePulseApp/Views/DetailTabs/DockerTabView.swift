@@ -42,7 +42,13 @@ struct DockerTabView: View {
             } else {
                 HStack(spacing: 6) {
                     PulseTagPill(text: String(localized: "运行 \(docker.runningCount)"), tint: .secondary)
-                    PulseTagPill(text: String(localized: "停止 \(docker.stoppedCount)"), tint: .secondary)
+                    PulseTagPill(text: String(localized: "停止 \(docker.inactiveCount)"), tint: .secondary)
+                    if docker.pausedCount > 0 {
+                        PulseTagPill(text: String(localized: "暂停 \(docker.pausedCount)"), tint: .secondary)
+                    }
+                    if docker.restartingCount > 0 {
+                        PulseTagPill(text: String(localized: "重启中 \(docker.restartingCount)"), tint: .orange)
+                    }
                     if docker.unhealthyCount > 0 {
                         PulseTagPill(text: String(localized: "异常 \(docker.unhealthyCount)"), tint: .red)
                     }

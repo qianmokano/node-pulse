@@ -304,6 +304,36 @@ struct AppStateTests {
         #expect(state.saveError != nil)
     }
 
+    @Test("Pinning another node in the editor ends the fast polling of the old one, and deleting it resumes it")
+    func pinnedPolling() async throws {
+        let summary = try fixture("summary.json")
+        let server = try LocalServer { _, _ in .init(body: summary) }
+        let state = makeState()
+        state.updateSettings {
+            $0.menuBarDisplayMode = .pinnedSummary
+            $0.pinnedPollSeconds = 2
+            $0.backgroundPollSeconds = 60
+        }
+        let old = NodeConfig(name: "old", connection: try await server.start(), isPinnedInMenuBar: true)
+        try state.upsertNode(old, token: nil)
+        try await waitUntil { await server.counts["/v1/summary"] == 1 }
+
+        let new = NodeConfig(
+            name: "new", connection: .direct(baseURL: "http://127.0.0.1:1", allowInsecureTLS: false),
+            isPinnedInMenuBar: true
+        )
+        try state.upsertNode(new, token: nil)
+        // Its monitor starts over with one request, and then waits for the background interval.
+        try await waitUntil { await server.counts["/v1/summary"] == 2 }
+        try await Task.sleep(for: .seconds(2.5))
+        #expect(await server.counts["/v1/summary"] == 2)
+
+        state.deleteNode(id: new.id)
+        try await waitUntil { await server.counts["/v1/summary"] == 4 }
+        await state.shutdown()
+        await server.stop()
+    }
+
     @Test("The login setting follows what macOS reports")
     func launchAtLogin() {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("NodePulse-\(UUID().uuidString)")

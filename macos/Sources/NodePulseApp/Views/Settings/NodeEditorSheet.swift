@@ -86,6 +86,9 @@ struct NodeEditorSheet: View {
 
             Section("快捷操作") {
                 TextField("自定义快捷链接", text: $customURL, prompt: Text(verbatim: String(localized: "可选，例如 https://panel.example.com")))
+                if !hasValidCustomURL {
+                    SettingsErrorLabel(message: String(localized: "地址格式无效"))
+                }
                 Toggle("在状态栏摘要模式中置顶此主机", isOn: $isPinned)
             }
         }
@@ -141,7 +144,7 @@ struct NodeEditorSheet: View {
                         .buttonStyle(.glassProminent)
                         .buttonBorderShape(.capsule)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !hasValidConnection)
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || !hasValidConnection || !hasValidCustomURL)
                     }
                 }
             }
@@ -171,6 +174,14 @@ struct NodeEditorSheet: View {
 
     private var hasValidConnection: Bool {
         buildNodeConfig()?.connection.hasValidAddress == true
+    }
+
+    private var cleanCustomURL: String {
+        customURL.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var hasValidCustomURL: Bool {
+        cleanCustomURL.isEmpty || QuickActionRunner.webURL(cleanCustomURL) != nil
     }
 
     /// An empty address needs no message, it is just not filled in yet.
@@ -229,12 +240,11 @@ struct NodeEditorSheet: View {
             )
         }
 
-        let cleanCustom = customURL.trimmingCharacters(in: .whitespacesAndNewlines)
         return NodeConfig(
             id: existingNode?.id ?? UUID(),
             name: name.trimmingCharacters(in: .whitespacesAndNewlines),
             connection: connection,
-            customURL: cleanCustom.isEmpty ? nil : cleanCustom,
+            customURL: QuickActionRunner.webURL(cleanCustomURL)?.absoluteString,
             isPinnedInMenuBar: isPinned,
             isEnabled: true
         )

@@ -22,8 +22,20 @@ struct AgentInstallSheet: View {
         token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private var cleanListen: String {
+        listenMode.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Nil while it is needed but invalid. An explicit address contains the port that counts.
+    private var portNumber: Int? {
+        NodeConfig.parsePort(port) ?? (QuickActionRunner.isAutoListenAddress(cleanListen) ? nil : 9199)
+    }
+
     private var inputError: String? {
-        if NodeConfig.parsePort(port) == nil { return String(localized: "端口必须是 1 到 65535 之间的数字") }
+        if !QuickActionRunner.isValidListenAddress(cleanListen) {
+            return String(localized: "监听地址必须是 auto-tailscale 或 IP:端口（如 192.168.1.10:9199），且不能是 0.0.0.0 或 [::]")
+        }
+        if portNumber == nil { return String(localized: "端口必须是 1 到 65535 之间的数字") }
         if !QuickActionRunner.isValidAgentToken(cleanToken) {
             return String(localized: "Token 至少需要 16 个字符，且不能包含空格、引号、反斜杠或中文等特殊字符")
         }
@@ -32,12 +44,12 @@ struct AgentInstallSheet: View {
 
     /// Nil while an input is invalid.
     private var commandText: String? {
-        guard inputError == nil, let port = NodeConfig.parsePort(port) else { return nil }
+        guard inputError == nil, let portNumber else { return nil }
         return QuickActionRunner.buildAgentInstallCommand(
             os: targetOS.key,
             token: cleanToken,
-            listen: listenMode,
-            port: port
+            listen: cleanListen,
+            port: portNumber
         )
     }
 
@@ -67,6 +79,7 @@ struct AgentInstallSheet: View {
                 TextField("端口", text: $port)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 72)
+                    .disabled(!QuickActionRunner.isAutoListenAddress(cleanListen))
             }
 
             HStack(spacing: 8) {

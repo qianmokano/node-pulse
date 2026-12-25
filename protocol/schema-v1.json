@@ -181,7 +181,11 @@
         "available": { "type": "boolean" },
         "socket": { "type": ["string", "null"] },
         "runningCount": { "type": "integer", "minimum": 0 },
-        "stoppedCount": { "type": "integer", "minimum": 0 },
+        "stoppedCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Every container that is not running, so also paused and restarting ones. See the state of each container."
+        },
         "unhealthyCount": { "type": "integer", "minimum": 0 },
         "containers": {
           "type": "array",

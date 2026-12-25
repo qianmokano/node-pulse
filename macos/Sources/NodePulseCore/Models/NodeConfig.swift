@@ -122,6 +122,24 @@ public struct NodeConfig: Codable, Sendable, Identifiable, Equatable {
               (1...65535).contains(port) else { return nil }
         return port
     }
+
+    private enum RemovedKeys: String, CodingKey {
+        case sshTarget
+    }
+
+    /// App 0.3.1 and older cannot read a node without `sshTarget`, and would start with an empty list
+    /// after a downgrade. They use the node's address if it is empty.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(connection, forKey: .connection)
+        try container.encodeIfPresent(customURL, forKey: .customURL)
+        try container.encode(isPinnedInMenuBar, forKey: .isPinnedInMenuBar)
+        try container.encode(isEnabled, forKey: .isEnabled)
+        var removed = encoder.container(keyedBy: RemovedKeys.self)
+        try removed.encode("", forKey: .sshTarget)
+    }
 }
 
 public struct AppSettings: Codable, Sendable, Equatable {

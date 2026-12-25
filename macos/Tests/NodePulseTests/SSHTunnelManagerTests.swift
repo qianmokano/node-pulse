@@ -1,5 +1,6 @@
 import Foundation
-import NodePulseCore
+@testable import NodePulseCore
+import Synchronization
 import Testing
 
 /// Stands in for ssh: opens the forwarded port after a delay, and never for the host "silent".
@@ -57,6 +58,18 @@ struct SSHTunnelManagerTests {
         let second = try await manager.ensureTunnel(nodeID: id, sshHost: "host", remotePort: 9199)
         #expect(try isListening(second))
         #expect(try await first == second)
+        await manager.stopAll()
+    }
+
+    @Test("A port offered again before its tunnel has opened it is not used twice")
+    func distinctPorts() async throws {
+        let ssh = try makeFakeSSH()
+        defer { removeFakeSSH(ssh) }
+        let offers = Mutex<[UInt16]>([47311, 47311, 47312])
+        let manager = SSHTunnelManager(sshExecutable: ssh, findFreePort: { offers.withLock { $0.removeFirst() } })
+        async let first = manager.ensureTunnel(nodeID: UUID(), sshHost: "a", remotePort: 9199)
+        async let second = manager.ensureTunnel(nodeID: UUID(), sshHost: "b", remotePort: 9199)
+        #expect(try await Set([first.port, second.port]) == [47311, 47312])
         await manager.stopAll()
     }
 

@@ -10,6 +10,7 @@ BIN_DIR="${HOME}/.local/bin"
 INSTALL_BIN="${BIN_DIR}/pulse-agent"
 CONFIG_DIR="${HOME}/.config/pulse-agent"
 CONFIG_FILE="${CONFIG_DIR}/config.toml"
+NEW_CONFIG="${CONFIG_FILE}.new"
 LOG_DIR="${HOME}/Library/Logs/pulse-agent"
 PLIST_DIR="${HOME}/Library/LaunchAgents"
 PLIST_DST="${PLIST_DIR}/com.kano.pulse-agent.plist"
@@ -39,7 +40,8 @@ if [[ ! -f "${CONFIG_FILE}" ]]; then
     TOKEN="$("${INSTALL_BIN}" token-gen)"
   fi
   umask 077
-  cat > "${CONFIG_FILE}" <<EOF
+  trap 'rm -f "${NEW_CONFIG}"' EXIT
+  cat > "${NEW_CONFIG}" <<EOF
 listen = "${LISTEN_ADDR}"
 port = ${PORT}
 token = "${TOKEN}"
@@ -49,10 +51,21 @@ slow_interval_secs = 5
 history_capacity = 450
 top_processes = 10
 EOF
-  chmod 0600 "${CONFIG_FILE}"
+  # Saved only if the agent accepts it, because later runs keep an existing configuration.
+  if ! "${INSTALL_BIN}" check-config --config "${NEW_CONFIG}" >/dev/null; then
+    echo "Error: the agent does not accept these settings, so no configuration was saved." >&2
+    echo "Correct PULSE_LISTEN, PULSE_PORT or PULSE_TOKEN and run this again." >&2
+    exit 1
+  fi
+  chmod 0600 "${NEW_CONFIG}"
+  mv "${NEW_CONFIG}" "${CONFIG_FILE}"
   echo "Created ${CONFIG_FILE}"
 else
   echo "Keeping existing ${CONFIG_FILE}"
+  if ! "${INSTALL_BIN}" check-config --config "${CONFIG_FILE}" >/dev/null; then
+    echo "Warning: the agent does not accept this configuration, see the error above." >&2
+    echo "Correct it, or delete it and run this again to create a new one." >&2
+  fi
   if [[ -n "${TOKEN}" ]] && ! grep -qF "token = \"${TOKEN}\"" "${CONFIG_FILE}"; then
     TOKEN_IGNORED=true
   fi

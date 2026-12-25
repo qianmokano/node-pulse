@@ -55,6 +55,12 @@ enum Commands {
         #[arg(long, env = "PULSE_DOCKER_SOCKET")]
         docker_socket: Option<String>,
     },
+    /// Check a TOML config file without starting the agent
+    CheckConfig {
+        /// Path to TOML config file
+        #[arg(short, long)]
+        config: PathBuf,
+    },
     /// Generate a cryptographically secure random Bearer token
     TokenGen,
     /// Print an example TOML configuration
@@ -83,6 +89,13 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     let cli = Cli::parse();
     match cli.command {
+        Commands::CheckConfig { config } => {
+            let cfg = AgentConfig::from_file(&config)?;
+            cfg.validate()?;
+            resolve_bind_addrs(&cfg.listen, cfg.port, cfg.allow_all_interfaces)?;
+            println!("Configuration is valid");
+            Ok(())
+        }
         Commands::TokenGen => {
             println!("{}", generate_token());
             Ok(())
