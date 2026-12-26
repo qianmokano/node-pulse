@@ -69,8 +69,9 @@ impl AgentConfig {
                 .unwrap_or_default();
             ConfigError::Parse(format!("{line}{detail}"))
         };
-        // Syntax errors describe only the syntax, but errors about a value contain the value.
-        toml::from_str::<toml::Table>(content).map_err(|e| {
+        // Syntax errors describe only the syntax, but errors about a value contain the value. This only
+        // parses, as `toml::Table` also rejects values, such as integers that are too large.
+        toml::de::DeTable::parse(content).map_err(|e| {
             let detail = e.message().to_string();
             error(e, detail)
         })?;
@@ -210,6 +211,9 @@ mod tests {
             ("token = [\"s3cret-0123456789\"]", "expected a string"),
             ("port = \"s3cret, expected 0123456789\"", "expected u16"),
             ("token = 12345678901234567", "expected a string"),
+            // Too large for the integers of TOML.
+            ("token = 12345678901234567890123", "expected a string"),
+            ("token = 0x12345678901234567890123", "expected a string"),
         ] {
             let content = format!("listen = \"auto-tailscale\"\n{line}\n");
             let message = AgentConfig::parse(&content).unwrap_err().to_string();

@@ -51,7 +51,9 @@ public enum QuickActionRunner {
     /// The web address that `text` stands for, with https unless it names a scheme. Nil if it is not one.
     public static func webURL(_ text: String) -> URL? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: clean.contains("://") ? clean : "https://\(clean)"),
+        // After a slash, question mark or hash, "://" belongs to an address inside the path or query.
+        let hasScheme = clean.range(of: "^[^/?#]*://", options: .regularExpression) != nil
+        guard let url = URL(string: hasScheme ? clean : "https://\(clean)"),
               ["http", "https"].contains(url.scheme?.lowercased()),
               url.host?.isEmpty == false else { return nil }
         return url
@@ -86,14 +88,34 @@ public enum QuickActionRunner {
         }
         let host = address[..<colon]
         if host.hasPrefix("["), host.hasSuffix("]") {
-            var ip = in6_addr()
-            guard inet_pton(AF_INET6, String(host.dropFirst().dropLast()), &ip) == 1 else { return false }
-            return withUnsafeBytes(of: ip) { $0.contains { $0 != 0 } }
+            return isValidListenIPv6(host.dropFirst().dropLast())
         }
-        // The agent rejects leading zeros, which `inet_pton` allows.
-        guard !host.split(separator: ".").contains(where: { $0.count > 1 && $0.hasPrefix("0") }) else { return false }
         var ip = in_addr()
-        return inet_pton(AF_INET, String(host), &ip) == 1 && ip.s_addr != 0
+        return !hasLeadingZero(host) && inet_pton(AF_INET, String(host), &ip) == 1 && ip.s_addr != 0
+    }
+
+    /// The agent accepts less than `inet_pton`: an interface only by number, and no group of more than four digits.
+    private static func isValidListenIPv6(_ text: Substring) -> Bool {
+        var address = text
+        if let percent = text.firstIndex(of: "%") {
+            let scope = text[text.index(after: percent)...]
+            guard scope.allSatisfy({ ("0"..."9").contains($0) }), UInt32(scope) != nil else { return false }
+            address = text[..<percent]
+        }
+        guard address.split(separator: ":").allSatisfy({ $0.contains(".") ? !hasLeadingZero($0) : $0.count <= 4 }) else {
+            return false
+        }
+        var ip = in6_addr()
+        guard inet_pton(AF_INET6, String(address), &ip) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: ip) { Array($0) }
+        // `::ffff:0.0.0.0` is the IPv4 wildcard in IPv6 notation.
+        let isMappedIPv4 = bytes[..<12] == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]
+        return bytes[(isMappedIPv4 ? 12 : 0)...].contains { $0 != 0 }
+    }
+
+    /// The agent rejects leading zeros in IPv4 addresses, which `inet_pton` allows.
+    private static func hasLeadingZero(_ ipv4: Substring) -> Bool {
+        ipv4.split(separator: ".").contains { $0.count > 1 && $0.hasPrefix("0") }
     }
 
     /// Only this address uses the separate port. Any other contains its own.

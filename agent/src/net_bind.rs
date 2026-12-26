@@ -16,6 +16,7 @@ pub struct BindResolution {
 pub enum BindError {
     InvalidAddress(String),
     UnsafeWildcard(SocketAddr),
+    PortZero,
 }
 
 impl std::fmt::Display for BindError {
@@ -28,6 +29,10 @@ impl std::fmt::Display for BindError {
             Self::UnsafeWildcard(addr) => write!(
                 f,
                 "refusing to bind wildcard address {addr} without allow_all_interfaces=true"
+            ),
+            Self::PortZero => write!(
+                f,
+                "port 0 would change with every start, use a port from 1 to 65535"
             ),
         }
     }
@@ -100,6 +105,9 @@ pub fn resolve_bind_addrs(
     allow_all_interfaces: bool,
 ) -> Result<BindResolution, BindError> {
     if listen.eq_ignore_ascii_case("auto-tailscale") {
+        if default_port == 0 {
+            return Err(BindError::PortZero);
+        }
         return Ok(resolve_auto_tailscale(
             detect_tailscale_ipv4(),
             default_port,
@@ -110,7 +118,12 @@ pub fn resolve_bind_addrs(
         .parse()
         .map_err(|_| BindError::InvalidAddress(listen.to_string()))?;
 
-    if addr.ip().is_unspecified() && !allow_all_interfaces {
+    if addr.port() == 0 {
+        return Err(BindError::PortZero);
+    }
+
+    // `[::ffff:0.0.0.0]` is the IPv4 wildcard in IPv6 notation.
+    if addr.ip().to_canonical().is_unspecified() && !allow_all_interfaces {
         return Err(BindError::UnsafeWildcard(addr));
     }
 
@@ -170,6 +183,25 @@ mod tests {
             ok.addrs,
             vec!["0.0.0.0:9199".parse::<SocketAddr>().unwrap()]
         );
+
+        for listen in ["[::]:9199", "[::ffff:0.0.0.0]:9199", "[::ffff:0:0%1]:9199"] {
+            let err = resolve_bind_addrs(listen, 9199, false).unwrap_err();
+            assert!(matches!(err, BindError::UnsafeWildcard(_)), "{listen}");
+            assert!(resolve_bind_addrs(listen, 9199, true).is_ok(), "{listen}");
+        }
+    }
+
+    #[test]
+    fn refuses_port_zero_only_where_it_is_used() {
+        for (listen, port) in [
+            ("auto-tailscale", 0),
+            ("127.0.0.1:0", 9199),
+            ("[::1]:0", 9199),
+        ] {
+            let err = resolve_bind_addrs(listen, port, false).unwrap_err();
+            assert_eq!(err, BindError::PortZero, "{listen}");
+        }
+        assert!(resolve_bind_addrs("127.0.0.1:9199", 0, false).is_ok());
     }
 
     #[test]

@@ -12,6 +12,8 @@ The agent and the app are versioned separately.
   a port. Running the installer again could not correct them. `pulse-agent check-config --config <file>`
   checks a configuration by hand.
 - Errors in the configuration file no longer print the affected line, which could put the token in the log.
+- The agent no longer listens on all interfaces for `[::ffff:0.0.0.0]` unless `allow_all_interfaces` is `true`.
+- The agent no longer starts with port 0, which gave it a different port after every start.
 
 ## App (unreleased)
 
