@@ -54,13 +54,18 @@ struct QuickActionRunnerTests {
 
     @Test("Accepts only listen addresses that the installed agent accepts too")
     func listenAddresses() {
-        for address in ["auto-tailscale", "Auto-Tailscale", "127.0.0.1:9199", "192.168.1.10:1", "[::1]:9199"] {
+        for address in [
+            "auto-tailscale", "Auto-Tailscale", "127.0.0.1:9199", "192.168.1.10:1", "[::1]:9199",
+            "[2001:DB8::0010]:9199", "[fe80::1%4]:9199", "[::ffff:192.168.1.10]:9199"
+        ] {
             #expect(QuickActionRunner.isValidListenAddress(address), "\(address)")
         }
         for address in [
             "", "192.168.1.10", "192.168.1.10:", "192.168.1.10:0", "192.168.1.10:65536", "192.168.1.10:+80",
             "192.168.1:9199", "192.168.1.010:9199", "mini:9199", ":9199", "::1:9199", "[::1]", "[]:9199",
-            "0.0.0.0:9199", "[::]:9199", "http://192.168.1.10:9199"
+            "0.0.0.0:9199", "[::]:9199", "[::%1]:9199", "[::ffff:0.0.0.0]:9199", "[::ffff:0:0]:9199",
+            "[fe80::1%en0]:9199", "[fe80::1%]:9199", "[fe80::1%4%4]:9199", "[fe80::1%4294967296]:9199",
+            "[00001::1]:9199", "[::ffff:192.168.1.010]:9199", "http://192.168.1.10:9199"
         ] {
             #expect(!QuickActionRunner.isValidListenAddress(address), "\(address)")
         }
@@ -69,7 +74,11 @@ struct QuickActionRunnerTests {
     @Test("Custom links work without a scheme", arguments: [
         ("panel.example.com", "https://panel.example.com"), (" 192.0.2.1:8080/a?b=c ", "https://192.0.2.1:8080/a?b=c"),
         ("HTTP://example.com", "HTTP://example.com"), ("ftp://example.com", nil), ("https://", nil), ("", nil),
-        ("javascript:alert(1)", nil), ("file:///etc/hosts", nil)
+        ("javascript:alert(1)", nil), ("file:///etc/hosts", nil), ("://example.com", nil), ("1http://example.com", nil),
+        ("panel.example.com/login?next=https://a.b/", "https://panel.example.com/login?next=https://a.b/"),
+        ("192.0.2.1:8080/https://a.b", "https://192.0.2.1:8080/https://a.b"),
+        ("panel.example.com#ftp://a.b", "https://panel.example.com#ftp://a.b"),
+        ("ftp://example.com/?next=https://a.b", nil)
     ])
     func customLinks(text: String, url: String?) {
         #expect(QuickActionRunner.webURL(text)?.absoluteString == url)
